@@ -31,9 +31,6 @@ export function AnalysisResultView({ result, archived = false, createdAt }: Prop
   const scope = 'model_scope' in result ? result.model_scope : undefined
   const interpretation = 'interpretation' in result ? result.interpretation : undefined
   const novelty = 'novelty_detection' in result ? result.novelty_detection : undefined
-  const leadingContributions = result.explanation?.feature_contributions
-    .toSorted((left, right) => Math.abs(right.logit_contribution) - Math.abs(left.logit_contribution))
-    .slice(0, 3) ?? []
   const phishing = result.prediction === 'phishing'
 
   return <article className={`result-post${archived ? ' result-content-archived' : ''}`}>
@@ -54,34 +51,23 @@ export function AnalysisResultView({ result, archived = false, createdAt }: Prop
       {createdAt && <p className="result-created-at">Saved {new Date(createdAt).toLocaleString()}</p>}
     </section>
 
-    {leadingContributions.length > 0 && <section className="result-factors" aria-labelledby="factors-title">
-      <h3 id="factors-title">Important factors in this prediction</h3>
-      <p>These are the largest mathematical contributions to the model’s decision value. They describe how this classifier responded, not proof of intent.</p>
-      <ul>{leadingContributions.map((item) => <li key={item.feature_name}>
-        <span>{FEATURE_DESCRIPTIONS[item.feature_name]}</span>
-        <strong className={item.logit_contribution > 0 ? 'contribution-positive' : item.logit_contribution < 0 ? 'contribution-negative' : ''}>
-          {formatLogit(item.logit_contribution)} <small>{item.direction.replaceAll('_', ' ')}</small>
-        </strong>
-      </li>)}</ul>
-    </section>}
-
     <section className={`novelty-summary${novelty?.available && novelty.is_unusual ? ' novelty-is-unusual' : ''}`} aria-labelledby="novelty-title">
       <div><span className="section-index">SEPARATE EXPERIMENTAL SIGNAL</span><h3 id="novelty-title">Novelty detection</h3></div>
       {!novelty || !novelty.available
-        ? <p className="novelty-verdict">Unavailable</p>
-        : <p className="novelty-verdict">{novelty.is_unusual ? 'Unusual URL structure' : 'Within familiar training patterns'}</p>}
+        ? <p className="novelty-verdict">Unable to assess</p>
+        : <p className="novelty-verdict">{novelty.is_unusual ? 'Unusual URL pattern' : 'Familiar URL patterns'}</p>}
       <p className="novelty-note">{novelty?.interpretation ?? 'No novelty result was saved with this historical analysis.'} Novelty is separate from the phishing prediction; unusual does not mean malicious.</p>
     </section>
 
-    <section className="result-scores" aria-labelledby="scores-title">
-      <div className="section-heading-compact"><h3 id="scores-title">Model scores</h3><span>UNCALIBRATED</span></div>
-      <p><span>Phishing</span><strong>{formatScore(result.phishing_score)}</strong><span className="score-separator">·</span><span>Legitimate</span><strong>{formatScore(result.legitimate_score)}</strong></p>
-      <small>These are model outputs, not calibrated real-world probabilities.</small>
-    </section>
-
     <details className="technical-details">
-      <summary>Technical details <span>Model, features and full explanation</span></summary>
+      <summary>Technical Details: Model, Features and Full Explanation</summary>
       <div className="technical-body">
+        <section className="result-scores technical-section" aria-labelledby="scores-title">
+          <div className="section-heading-compact"><h3 id="scores-title">Classifier scores</h3><span>UNCALIBRATED</span></div>
+          <p><span>Phishing</span><strong>{formatScore(result.phishing_score)}</strong><span className="score-separator">·</span><span>Legitimate</span><strong>{formatScore(result.legitimate_score)}</strong></p>
+          <small>These are model outputs, not calibrated real-world probabilities.</small>
+        </section>
+
         {result.explanation && <section className="technical-section">
           <h3>All feature contributions</h3>
           <p>Contributions are additive mathematical terms in the Logistic Regression phishing logit. They are not causal explanations.</p>

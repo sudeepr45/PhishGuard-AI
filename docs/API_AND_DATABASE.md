@@ -4,20 +4,23 @@ The FastAPI service binds to `127.0.0.1:8000`. When using the Vite app, the fron
 
 API interactive schema: `http://127.0.0.1:8000/docs`.
 
+`POST /inspect-website` is registered only when the backend inspection feature is enabled. It defaults on outside Render for local development, can be disabled with `PHISHGUARD_ENABLE_WEBSITE_INSPECTION=false`, and is always omitted when Render sets `RENDER=true`. Vercel production builds also hide the `/inspect` page. The endpoint is local-only until destination-level egress and abuse controls are available.
+
 ## `GET /healthz`
 
-Reports process, model and SQLite readiness separately.
+Reports process, required classifier and SQLite readiness separately, plus whether the optional novelty detector loaded. It returns HTTP 503 when the classifier or required database is unavailable; missing novelty does not make URL classification unready.
 
 ```json
 {
   "status": "ready",
   "api_running": true,
   "model_ready": true,
+  "novelty_ready": true,
   "database_ready": true
 }
 ```
 
-`status` is `ready`, `model_unavailable` or `database_unavailable`. A running API can return a health response when the model or database is not ready.
+`status` is `ready`, `model_unavailable` or `database_unavailable`. Unready required resources return HTTP 503. In public-demo mode, `database_ready` is `null` because SQLite is intentionally not initialized.
 
 ## `POST /analyze`
 
@@ -94,13 +97,25 @@ Responses include a separate `novelty_detection` object. When the independent de
 
 ## `POST /analyze-email`
 
-This transient offline triage parses headers and extracts HTTP(S) URLs from plain text and HTML `href` values. Each supported URL receives the same phishing prediction, explanation, and separate novelty result as `/analyze`. The email itself is not classified or persisted; extracted email links are not added to URL history.
+This transient analysis parses headers and extracts HTTP(S) URLs from plain text and HTML `href` values. Each supported URL receives the same phishing prediction, explanation, and separate novelty result as `/analyze`. A separate email-text classifier result is returned when its optional artifact is available. Neither email text nor extracted links are persisted, and extracted links are not added to URL history.
 
 ```json
 {"raw_email":"From: sender@example.test\nSubject: Review\n\nVisit https://example.test/login"}
 ```
 
-The response contains parsed headers, unverified `Authentication-Results`, a warning that no SPF/DKIM/DMARC checks were performed, a `received_header_count`, supported and unsupported link counts, and a per-link `links` array. The overall `triage_summary` describes URL screening only. No destination is fetched, no remote content is rendered, and no email content or extracted URL is saved.
+The response contains parsed headers, unverified `Authentication-Results`, a separate email-text model result when its artifact is available, a `received_header_count`, supported and unsupported link counts, and a per-link `links` array. The separate email model does not change the URL link predictions. No destination is fetched, no remote content is rendered, and no email content or extracted URL is saved.
+
+## `POST /email-authentication`
+
+Accepts a domain and optional DKIM selectors. It checks the domain's SPF TXT record, `_dmarc` policy, and the supplied `selector._domainkey` records. DKIM selectors are not enumerable from DNS; no supplied selector means DKIM is `selector_required`. DNS policy presence does not prove that a specific message passed. Pasted `Authentication-Results` remains unverified user text. Resolver timeouts return `unavailable`, distinct from a missing record.
+
+## `POST /threat-intel`
+
+Opt-in Google Safe Browsing lookup for submitted URL text. The destination is not opened. The URL is sent from the backend to Google; no API key or provider request is sent from the frontend. `no_match`, `known_threat`, `rate_limited`, and `unavailable` are distinct states. `no_match` is not a clean safety verdict. Google's free Safe Browsing API is non-commercial only and subject to project quota; commercial use requires a separate product.
+
+## `POST /inspect-website`
+
+This independent endpoint performs bounded static HTML inspection. It accepts explicit HTTP(S) URLs on standard ports and returns `inspected`, `blocked`, or `unavailable`. It reports visible form, credential field, external link and selected anchor mismatch indicators. It never runs JavaScript or submits forms and never determines that a page is safe. Blocked/unavailable states are not negative findings. It is transient in local and public-demo modes and does not use SQLite. See [WEBSITE_INSPECTION.md](WEBSITE_INSPECTION.md) for the exact SSRF, timeout, redirect, content and response-size controls.
 
 ## `GET /history`
 

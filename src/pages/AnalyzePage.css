@@ -104,9 +104,36 @@
 .feature-list dd { flex: 0 0 auto; margin: 0; color: var(--text-primary); font-family: var(--font-mono); font-size: 10px; }
 .analyze-another { margin: 15px 21px 18px; }
 .analysis-limitations h2 { margin: 6px 0; font-size: 17px; }
+.threat-intel-panel { margin: 14px 20px 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
+.threat-intel-panel h3 { margin: 5px 0; font-size: 15px; }
+.threat-intel-panel > p, .threat-intel-result p { color: var(--text-secondary); font-size: 11px; line-height: 1.55; }
+.threat-intel-result { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: white; }
+.threat-known_threat { border-color: #edc4c7; background: #fffafa; }
+.threat-intel-result p { margin-bottom: 0; }
+.threat-intel-panel { margin: 14px 20px 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
+.threat-intel-panel h3 { margin: 5px 0; font-size: 15px; }
+.threat-intel-panel > p, .threat-intel-result p { color: var(--text-secondary); font-size: 11px; line-height: 1.55; }
+.threat-intel-result { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: white; }
+.threat-known_threat { border-color: #edc4c7; background: #fffafa; }
+.threat-intel-result p { margin-bottom: 0; }
 .analysis-limitations p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.65; }
 
 .email-form textarea { margin-bottom: 0; }
+.email-auth-panel { margin-top: 14px; }
+.email-auth-panel .workspace-form { gap: 8px; }
+.email-auth-results { margin-top: 16px; }
+.email-auth-results h3, .email-classifier-result h3 { margin: 0 0 8px; font-size: 13px; }
+.email-auth-records { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.email-auth-record, .email-classifier-result { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: white; }
+.email-auth-record > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.auth-status { padding: 3px 7px; border-radius: 99px; color: var(--text-secondary); background: var(--surface-soft); font-size: 9px; text-transform: uppercase; }
+.auth-unavailable { color: #775100; background: #fff2cf; }
+.auth-misconfigured, .auth-missing { color: #8d3030; background: #fff0f0; }
+.email-auth-record p, .email-auth-record li, .email-classifier-result p { color: var(--text-secondary); font-size: 10px; line-height: 1.55; overflow-wrap: anywhere; }
+.email-auth-record ul { margin: 7px 0 0; padding-left: 17px; }
+.email-auth-record code { overflow-wrap: anywhere; }
+.email-auth-warning { margin: 12px 0 0; padding: 11px; border-radius: 8px; color: #684500; background: var(--caution-bg); font-size: 10px; line-height: 1.55; }
+.email-classifier-result { margin: 12px 0; background: var(--surface-soft); }
 .email-triage-summary { padding: 12px 0; border-block: 1px solid var(--border); color: var(--text-primary); font-size: 12px; line-height: 1.6; }
 .email-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .email-counts span { min-height: 30px; display: inline-flex; align-items: center; padding: 0 9px; border: 1px solid var(--border); border-radius: 99px; color: var(--text-secondary); background: var(--surface-soft); font-size: 10px; }
@@ -137,6 +164,25 @@
 .email-unsupported code { font-family: var(--font-mono); }
 .email-warning, .email-limitations-note { margin: 10px 14px; color: var(--caution); font-size: 10px; line-height: 1.55; }
 .email-limitations-note { color: var(--text-muted); }
+.inspection-notice { padding: 15px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
+.inspection-notice p { margin: 0 0 7px; color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
+.inspection-notice p:last-child { margin-bottom: 0; }
+.inspection-notice code, .inspection-final-url code, .inspection-list code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 10px; }
+.inspection-summary { padding: 17px 20px; border: 1px solid var(--border); border-radius: 10px; background: white; }
+.inspection-summary h3 { margin: 10px 0 6px; font-size: 17px; overflow-wrap: anywhere; }
+.inspection-summary p { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.6; }
+.inspection-summary .result-research-warning { margin-top: 10px; padding: 9px 11px; border-left: 3px solid #a56a00; color: #684500; background: #fff7e6; }
+.inspection-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; margin: 12px 0; padding: 5px 15px; border: 1px solid var(--border); border-radius: 10px; background: white; }
+.inspection-counts > div { display: flex; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px solid #eff0f4; }
+.inspection-counts > div:nth-last-child(-n+2) { border-bottom: 0; }
+.inspection-counts dt { color: var(--text-secondary); font-size: 11px; line-height: 1.45; }
+.inspection-counts dd { flex: 0 0 auto; margin: 0; color: var(--text-primary); font-family: var(--font-mono); font-size: 12px; }
+.inspection-list, .inspection-limitations { margin-top: 12px; padding: 14px 17px; border: 1px solid var(--border); border-radius: 10px; background: white; }
+.inspection-list h3, .inspection-limitations h3 { margin: 0 0 7px; font-size: 12px; }
+.inspection-list ul, .inspection-list ol, .inspection-limitations ul { display: grid; gap: 7px; margin: 0; padding-left: 20px; }
+.inspection-list li, .inspection-limitations li { color: var(--text-secondary); font-size: 10px; line-height: 1.55; overflow-wrap: anywhere; }
+.inspection-final-url { margin: 12px 0; color: var(--text-secondary); font-size: 11px; line-height: 1.6; }
+.inspection-final-url code { color: var(--text-primary); }
 
 @media (max-width: 600px) {
   .analysis-status { padding: 17px 13px; }
@@ -145,9 +191,12 @@
   .technical-details > summary span, .email-headers-details > summary span { text-align: left; }
   .technical-body { padding-inline: 15px; }
   .feature-list { grid-template-columns: 1fr; }
+  .inspection-counts { grid-template-columns: 1fr; }
+  .inspection-counts > div:nth-last-child(2) { border-bottom: 1px solid #eff0f4; }
   .logit-summary, .technical-metadata { grid-template-columns: 1fr; }
   .result-factors li { align-items: flex-start; }
   .email-header-list > div { grid-template-columns: 1fr; gap: 3px; }
+  .email-auth-records { grid-template-columns: 1fr; }
   .inline-error { align-items: flex-start; flex-direction: column; }
   .copy-actions { gap: 5px; }
 }

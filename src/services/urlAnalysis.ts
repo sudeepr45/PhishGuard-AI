@@ -94,6 +94,17 @@ export type EmailAnalysis = {
   mime_parts_examined: number
   triage_summary: string
   limitations: string
+  email_classification: {
+    status: 'available' | 'unavailable'
+    reason?: string
+    prediction: 'phishing' | 'legitimate' | null
+    phishing_score: number | null
+    legitimate_score: number | null
+    decision_threshold: number | null
+    model_version: string | null
+    model_algorithm: string | null
+    interpretation: string
+  }
 }
 
 export type AnalysisHistoryRecord = {
@@ -176,6 +187,7 @@ export const FEATURE_NOTES: Record<FeatureName, string> = {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000
+const URL_ANALYSIS_TIMEOUT_MS = 75_000
 
 export function validateUrlInput(value: string): string | null {
   const input = value.trim()
@@ -352,6 +364,16 @@ function parseEmailAnalysis(value: unknown): EmailAnalysis {
     typeof value.phishing_link_count !== 'number' || typeof value.legitimate_link_count !== 'number') {
     throw new ApiError('The email analysis service returned an unexpected response.')
   }
+  const classifier = value.email_classification
+  if (!isRecord(classifier) || !['available', 'unavailable'].includes(String(classifier.status)) ||
+    (classifier.prediction !== null && classifier.prediction !== 'phishing' && classifier.prediction !== 'legitimate') ||
+    (classifier.phishing_score !== null && typeof classifier.phishing_score !== 'number') ||
+    (classifier.legitimate_score !== null && typeof classifier.legitimate_score !== 'number') ||
+    (classifier.decision_threshold !== null && typeof classifier.decision_threshold !== 'number') ||
+    (classifier.model_version !== null && typeof classifier.model_version !== 'string') ||
+    (classifier.model_algorithm !== null && typeof classifier.model_algorithm !== 'string') || typeof classifier.interpretation !== 'string') {
+    throw new ApiError('The email analysis service returned an invalid email-model result.')
+  }
   const links = value.links.map((item): EmailLinkAnalysis => {
     if (!isRecord(item) || typeof item.normalized_url !== 'string' ||
       (item.prediction !== 'phishing' && item.prediction !== 'legitimate') ||
@@ -402,6 +424,7 @@ function parseEmailAnalysis(value: unknown): EmailAnalysis {
     mime_parts_examined: value.mime_parts_examined,
     triage_summary: value.triage_summary,
     limitations: value.limitations,
+    email_classification: classifier as EmailAnalysis['email_classification'],
   }
 }
 
@@ -489,7 +512,7 @@ export async function analyzeUrl(url: string, signal?: AbortSignal): Promise<Url
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url }),
     signal,
-  })
+  }, URL_ANALYSIS_TIMEOUT_MS)
   return parseAnalysis(response)
 }
 

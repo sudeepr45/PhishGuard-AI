@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import logging
 import math
 import os
@@ -26,9 +28,13 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 from .features import FEATURE_NAMES, extract_url_features
 from .explainability import LogisticRegressionExplanation, explain_logistic_regression
 from .email_analysis import EmailInputError, MAX_EMAIL_BYTES, parse_email
+from .email_authentication import inspect_email_authentication, normalize_domain, normalize_selectors
+from .email_classifier import DEFAULT_EMAIL_MODEL_PATH, EmailModelError, load_email_artifact, score_email_text
 from .history_store import HistoryDatabaseError, HistoryStore
 from .novelty import NoveltyArtifactError, load_novelty_artifact, score_novelty, validate_novelty_artifact
 from .training import MODEL_VERSION, normalize_url, validate_url
+from .threat_intel import check_url_reputation
+from .website_inspection import inspect_website
 
 logger = logging.getLogger(__name__)
 MAX_REQUEST_BYTES = 16_384
@@ -40,18 +46,26 @@ MODEL_SCOPE = (
     "URL-string lexical features trained on the UCI PhiUSIIL snapshot; no page fetch, "
     "reputation lookup, or claim about current website behavior."
 )
-API_DESCRIPTION = """Classify HTTP(S) URL text alone using the selected Phase 1 model and retain completed URL analyses in a local SQLite history. Pasted email triage parses headers and screens supported links offline; email content and links are transient and are not saved.
+API_DESCRIPTION = """Classify HTTP(S) URL text alone using the selected Phase 1 model and retain completed URL analyses in a local SQLite history. Pasted email triage parses headers and screens supported links offline; email content and links are transient and are not saved. A separate `/inspect-website` endpoint fetches bounded static HTML under SSRF protections and does not persist its request or result.
 
-This is research classification. The service does not inspect webpage content, verify current website reputation,
-fetch the submitted destination, or guarantee a website is safe. It does not replace browser security or professional
-security tools. Scores are uncalibrated estimated model scores, not real-world probabilities or certainty.
+The URL classifier does not inspect webpage content or verify current website reputation. Static inspection does not
+execute JavaScript or establish that a website is safe. Neither path replaces browser security or professional security
+tools. Scores are uncalibrated estimated model scores, not real-world probabilities or certainty.
 No analysis history is transmitted to an external service.
-Email Authentication-Results values are unverified header text; no SPF, DKIM, or DMARC verification is performed.
+Email Authentication-Results values are unverified header text. A separate endpoint inspects domain DNS policy records, but does not verify any particular message.
 """
 
 
 def _public_demo_enabled() -> bool:
     return os.getenv("PHISHGUARD_PUBLIC_DEMO", "").strip().lower() == "true"
+
+
+def _website_inspection_enabled() -> bool:
+    """Keep arbitrary-destination fetching local until Render egress is controlled."""
+    if os.getenv("RENDER", "").strip().lower() == "true":
+        return False
+    value = os.getenv("PHISHGUARD_ENABLE_WEBSITE_INSPECTION", "true").strip().lower()
+    return value in {"1", "true", "yes", "on"}
 
 
 def _configured_cors_origins() -> list[str]:
@@ -132,6 +146,40 @@ class EmailRequest(BaseModel):
     raw_email: Annotated[StrictStr, Field(min_length=1, max_length=MAX_EMAIL_BYTES)]
 
 
+class WebsiteInspectionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: Annotated[StrictStr, Field(min_length=1, max_length=MAX_URL_CHARACTERS)]
+
+    @field_validator("url")
+    @classmethod
+    def validate_website_url(cls, value: str) -> str:
+        candidate = value.strip()
+        if not candidate or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in candidate):
+            raise ValueError("URL must be a valid HTTP or HTTPS URL")
+        if not re.match(r"^https?://", candidate, re.IGNORECASE):
+            raise ValueError("Website inspection requires an explicit HTTP or HTTPS URL")
+        if not validate_url(candidate):
+            raise ValueError("URL must be a valid HTTP or HTTPS URL with a hostname")
+        # Parsing and destination restrictions are repeated in the inspection service.
+        return candidate
+
+
+class EmailAuthenticationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    domain: Annotated[StrictStr, Field(min_length=1, max_length=253)]
+    selectors: Annotated[list[StrictStr], Field(max_length=10)] = Field(default_factory=list)
+
+    @field_validator("domain")
+    @classmethod
+    def validate_domain(cls, value: str) -> str:
+        return normalize_domain(value)
+
+    @field_validator("selectors")
+    @classmethod
+    def validate_selectors(cls, value: list[str]) -> list[str]:
+        return normalize_selectors(value)
+
+
 class NoveltyDetection(BaseModel):
     available: bool
     is_unusual: bool | None
@@ -156,6 +204,18 @@ class EmailLinkResult(BaseModel):
     novelty_detection: NoveltyDetection
 
 
+class EmailTextClassification(BaseModel):
+    status: str
+    reason: str | None = None
+    prediction: str | None
+    phishing_score: float | None
+    legitimate_score: float | None
+    decision_threshold: float | None
+    model_version: str | None
+    model_algorithm: str | None
+    interpretation: str
+
+
 class EmailAnalysisResponse(BaseModel):
     headers: dict[str, str | None]
     authentication_results: list[str]
@@ -170,6 +230,7 @@ class EmailAnalysisResponse(BaseModel):
     mime_parts_examined: int
     triage_summary: str
     limitations: str
+    email_classification: EmailTextClassification
 
 
 class MeasuredFeatures(BaseModel):
@@ -295,7 +356,12 @@ def load_model_artifact(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise ModelArtifactError("model artifact is missing")
     try:
-        artifact = joblib.load(path)
+        try:
+            artifact = joblib.load(path)
+        except Exception:
+            encoded = b"".join(path.read_bytes().split())
+            decoded = base64.b64decode(encoded, validate=True)
+            artifact = joblib.load(io.BytesIO(decoded))
     except Exception as exc:
         raise ModelArtifactError("model artifact could not be loaded") from exc
     return _safe_validate_artifact(artifact)
@@ -375,6 +441,7 @@ def create_app(
     database_path: Path | None = None,
     novelty_path: Path | None = None,
     novelty_artifact: dict[str, Any] | None = None,
+    email_model_path: Path | None = None,
 ) -> FastAPI:
     public_demo_mode = _public_demo_enabled()
     selected_model_path = (
@@ -384,6 +451,10 @@ def create_app(
     selected_novelty_path = (
         Path(os.getenv("PHISHGUARD_NOVELTY_PATH") or DEFAULT_NOVELTY_PATH)
         if novelty_path is None else Path(novelty_path)
+    )
+    selected_email_model_path = (
+        Path(os.getenv("PHISHGUARD_EMAIL_MODEL_PATH") or DEFAULT_EMAIL_MODEL_PATH)
+        if email_model_path is None else Path(email_model_path)
     )
     history_store = None if public_demo_mode else HistoryStore(database_path)
 
@@ -432,6 +503,7 @@ def create_app(
             allow_headers=["Content-Type"],
         )
     app.state.public_demo_mode = public_demo_mode
+    app.state.website_inspection_enabled = _website_inspection_enabled()
     app.state.database_ready = None if public_demo_mode else False
     app.state.database_error = "Local analysis history is unavailable."
     app.state.history_store = history_store
@@ -443,6 +515,13 @@ def create_app(
         logger.warning("Selected model unavailable: %s", str(exc))
         app.state.model_artifact = None
         app.state.model_error = "Selected model is missing or incompatible. Restore the Phase 1 artifact."
+    try:
+        app.state.email_model_artifact = load_email_artifact(selected_email_model_path)
+        app.state.email_model_error = None
+    except EmailModelError as exc:
+        logger.info("Email text model unavailable (%s)", str(exc))
+        app.state.email_model_artifact = None
+        app.state.email_model_error = "Separate email text model is not configured or its artifact is unavailable."
     try:
         app.state.novelty_artifact = (
             validate_novelty_artifact(novelty_artifact)
@@ -544,11 +623,12 @@ def create_app(
 
     @app.get(
         "/healthz",
-        summary="Check API, model, and database readiness",
-        description="Reports process availability separately from selected-model and local SQLite readiness.",
+        summary="Check API, model, novelty, and database readiness",
+        description="Reports process, required classifier and SQLite readiness, plus optional novelty-detector readiness.",
     )
     def health(request: Request):
         model_ready = request.app.state.model_artifact is not None
+        novelty_ready = request.app.state.novelty_artifact is not None
         database_ready = request.app.state.database_ready
         if request.app.state.public_demo_mode:
             status = "ready" if model_ready else "model_unavailable"
@@ -558,12 +638,16 @@ def create_app(
                 else "model_unavailable" if not model_ready
                 else "database_unavailable"
             )
-        return {
-            "status": status,
-            "api_running": True,
-            "model_ready": model_ready,
-            "database_ready": database_ready,
-        }
+        return JSONResponse(
+            status_code=200 if status == "ready" else 503,
+            content={
+                "status": status,
+                "api_running": True,
+                "model_ready": model_ready,
+                "novelty_ready": novelty_ready,
+                "database_ready": database_ready,
+            },
+        )
 
     @app.post(
         "/analyze",
@@ -614,6 +698,45 @@ def create_app(
             logger.error("URL inference failed (%s)", type(exc).__name__)
             return JSONResponse(status_code=500, content={"detail": "URL analysis failed. Try again later."})
 
+    if app.state.website_inspection_enabled:
+        @app.post(
+            "/inspect-website",
+            summary="Inspect bounded static HTML for visible phishing indicators",
+            description=(
+                "Fetches only HTTP(S) HTML using SSRF checks and a DNS-pinned connection. "
+                "Does not execute JavaScript, submit forms, persist submitted URLs, or declare a site safe."
+            ),
+            responses={
+                200: {"description": "Inspection completed, blocked by a safety policy, or unavailable within limits."},
+                422: {"model": ErrorResponse, "description": "Invalid request or unsupported URL syntax."},
+            },
+        )
+        async def inspect_website_route(payload: WebsiteInspectionRequest):
+            # Website inspection is intentionally independent of model inference and history.
+            return await inspect_website(payload.url)
+
+    @app.post(
+        "/threat-intel",
+        summary="Check a URL against Google Safe Browsing threat lists",
+        description=(
+            "Opt-in reputation lookup. The submitted URL text is sent to Google Safe Browsing; "
+            "the destination is not opened. An unavailable lookup is not a clean result."
+        ),
+    )
+    async def threat_intel_route(payload: WebsiteInspectionRequest):
+        return await check_url_reputation(payload.url)
+
+    @app.post(
+        "/email-authentication",
+        summary="Inspect SPF, DKIM, and DMARC DNS policy records",
+        description=(
+            "Checks domain DNS records only. It cannot establish message-level authentication; "
+            "pasted Authentication-Results headers are not trusted as receiver evidence."
+        ),
+    )
+    async def email_authentication_route(payload: EmailAuthenticationRequest):
+        return await inspect_email_authentication(payload.domain, payload.selectors)
+
     @app.post("/analyze-email", response_model=EmailAnalysisResponse,
               summary="Screen links and inspect headers in a pasted email (offline)")
     def analyze_email(payload: EmailRequest, request: Request):
@@ -655,14 +778,41 @@ def create_app(
                 summary = f"The URL model classified {phishing_count} extracted link(s) as phishing. This is link triage, not an email-level verdict."
             else:
                 summary = f"The URL model classified {legitimate_count} supported link(s) as legitimate. This does not establish that the email is safe."
+            email_model = request.app.state.email_model_artifact
+            if email_model is None:
+                email_classification = {
+                    "status": "unavailable", "reason": "model_not_configured", "prediction": None,
+                    "phishing_score": None, "legitimate_score": None, "decision_threshold": None,
+                    "model_version": None, "model_algorithm": None,
+                    "interpretation": "The separate email-text model artifact is unavailable; no email model result is provided.",
+                }
+            elif not parsed.classifier_text.strip():
+                email_classification = {
+                    "status": "unavailable", "reason": "no_text_content", "prediction": None,
+                    "phishing_score": None, "legitimate_score": None, "decision_threshold": None,
+                    "model_version": None, "model_algorithm": None,
+                    "interpretation": "No supported message text was available to classify.",
+                }
+            else:
+                try:
+                    email_classification = score_email_text(parsed.classifier_text, email_model)
+                except Exception as exc:
+                    logger.warning("Email text inference unavailable (%s)", type(exc).__name__)
+                    email_classification = {
+                        "status": "unavailable", "reason": "inference_error", "prediction": None,
+                        "phishing_score": None, "legitimate_score": None, "decision_threshold": None,
+                        "model_version": None, "model_algorithm": None,
+                        "interpretation": "Email text inference failed; no result is available.",
+                    }
             return EmailAnalysisResponse(
                 headers=parsed.headers, authentication_results=parsed.authentication_results,
-                authentication_results_warning="Authentication-Results is user-supplied header text and has not been independently verified. No SPF, DKIM, or DMARC checks were performed.",
+                authentication_results_warning="Authentication-Results is user-supplied header text and has not been independently verified. Domain DNS policy inspection is a separate check and does not authenticate this message.",
                 received_header_count=parsed.received_count, extracted_link_count=len(results),
                 phishing_link_count=phishing_count, legitimate_link_count=legitimate_count,
                 unsupported_links=invalid_links, links=results, truncated=parsed.truncated,
                 mime_parts_examined=parsed.mime_parts_examined, triage_summary=summary,
-                limitations="Offline URL-only screening: the message is not classified by an email model; no links are opened, and headers remain unverified. This analysis is transient and is not saved to local history.",
+                email_classification=email_classification,
+                limitations="The separate email-text model and URL link model are research signals, not message authentication. No links are opened. Email content and extracted URLs are transient and are not saved to local history.",
             )
         except EmailInputError as exc:
             return JSONResponse(status_code=422, content={"detail": str(exc)})

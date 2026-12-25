@@ -12,7 +12,7 @@ Introduce phishing URLs as the classification problem. State that PhishGuard AI 
 
 ### 0:45–1:30 — Explain the approach
 
-Show the About page. Explain that the backend extracts 17 deterministic measurements from canonical URL text and passes them to Logistic Regression (`url-classifier-3`). The explanation shows standardized coefficient contributions that sum with the intercept to the model logit; these are mathematical terms, not causal proof. The separate Isolation Forest (`url-novelty-1`) reports unusualness and does not alter the classification. Email support parses pasted messages offline and screens links; it is not an email classifier. The system does not fetch pages or consult reputation data.
+Show the About page. Explain that the backend extracts 17 deterministic measurements from canonical URL text and passes them to Logistic Regression (`url-classifier-3`). The explanation shows standardized coefficient contributions that sum with the intercept to the model logit; these are mathematical terms, not causal proof. The separate Isolation Forest (`url-novelty-1`) reports unusualness and does not alter the classification. Email screening has a distinct text model and separate URL-link analysis; SPF/DKIM/DMARC DNS checks are policy observations. An optional Safe Browsing check sends the URL to Google and is separate from both models.
 
 ### 1:30–2:00 — Start the application
 
@@ -29,7 +29,9 @@ In a second terminal:
 npm.cmd run dev
 ```
 
-Open `http://localhost:5173` and, if useful, show `http://127.0.0.1:8000/healthz` reporting model and database readiness.
+If the API uses port 8001, set `$env:VITE_API_PROXY_TARGET = 'http://127.0.0.1:8001'` in the frontend terminal before starting Vite.
+
+Open `http://localhost:5173` and, if useful, show `http://127.0.0.1:8000/healthz` reporting classifier, novelty, and database readiness separately.
 
 ### 2:00–3:00 — Submit a URL
 
@@ -51,7 +53,7 @@ Open History. Show the saved URL, timestamp, original prediction, model version 
 
 ### 5:30–6:30 — Limitations and future scope
 
-If time permits, switch to email triage and submit a synthetic MIME message containing a plain-text URL and an HTML link. Point out parsed headers, URL-level predictions, and the transient/no-save notice. Authentication-Results text is unverified; SPF, DKIM and DMARC are not checked. Disclose the external classifier's 0.8619 legitimate false-positive rate and novelty ROC-AUC of 0.4413. These results, shared-feed provenance limits, and the random non-temporal PhiUSIIL evaluation do not establish strong generalization. Page fetching, DOM inspection and an email classifier are future work, not implemented features.
+If time permits, switch to email screening and submit a synthetic MIME message containing a plain-text URL and an HTML link. Point out the separate URL and email-text outputs. The independent email validation set's legitimate false-positive rate is 0.35; do not present the model as ready for operational decisions. DNS record presence does not mean a message passed authentication. The optional reputation check shares the selected URL with Google Safe Browsing and may be unavailable without its backend key or quota. Page fetching remains static and does not execute JavaScript.
 
 ## Presenter reminders
 

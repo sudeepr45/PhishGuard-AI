@@ -1,3 +1,5 @@
+import base64
+import io
 import platform
 import tempfile
 from pathlib import Path
@@ -91,14 +93,34 @@ def fitted_logistic_pipeline():
     return pipeline
 
 
-def test_health_reports_process_and_model_readiness_separately():
-    ready = client_with_test_model().get("/healthz").json()
-    assert ready == {"status": "ready", "api_running": True, "model_ready": True, "database_ready": True}
+def test_health_reports_model_novelty_and_database_readiness_separately(monkeypatch, tmp_path):
+    monkeypatch.setenv("PHISHGUARD_NOVELTY_PATH", str(tmp_path / "missing-novelty.joblib"))
+    response = client_with_test_model().get("/healthz")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready", "api_running": True, "model_ready": True,
+        "novelty_ready": False, "database_ready": True,
+    }
+
+
+def test_health_returns_service_unavailable_when_classifier_is_missing(tmp_path):
+    client = TestClient(create_app(
+        model_path=tmp_path / "missing-model.joblib",
+        novelty_path=tmp_path / "missing-novelty.joblib",
+        database_path=tmp_path / "ready-history.sqlite3",
+    ))
+    response = client.get("/healthz")
+    assert response.status_code == 503
+    assert response.json() == {
+        "status": "model_unavailable", "api_running": True,
+        "model_ready": False, "novelty_ready": False, "database_ready": True,
+    }
 
 
 def test_public_demo_runs_inference_without_initializing_or_persisting_history(monkeypatch, tmp_path):
     db_path = tmp_path / "not-created" / "history.sqlite3"
     monkeypatch.setenv("PHISHGUARD_PUBLIC_DEMO", "false")
+    monkeypatch.setenv("PHISHGUARD_NOVELTY_PATH", str(tmp_path / "missing-novelty.joblib"))
     local_client = TestClient(create_app(artifact=make_artifact(), database_path=tmp_path / "local.sqlite3"))
     local_body = local_client.post("/analyze", json={"url": "https://example.com/login"}).json()
 
@@ -113,7 +135,8 @@ def test_public_demo_runs_inference_without_initializing_or_persisting_history(m
     assert public_body["prediction"] == "phishing"
     assert list(public_body["measured_features"]) == list(FEATURE_NAMES)
     assert client.get("/healthz").json() == {
-        "status": "ready", "api_running": True, "model_ready": True, "database_ready": None,
+        "status": "ready", "api_running": True, "model_ready": True,
+        "novelty_ready": False, "database_ready": None,
     }
     assert not db_path.parent.exists()
 
@@ -153,6 +176,7 @@ def test_public_demo_email_screening_remains_available(monkeypatch):
     response = client.post("/analyze-email", json={"raw_email": "From: sender@example.org\nSubject: demo\n\nVisit https://example.com"})
     assert response.status_code == 200
     assert response.json()["extracted_link_count"] == 1
+    assert response.json()["email_classification"]["status"] in {"available", "unavailable"}
 
 
 def test_configurable_artifact_paths_and_server_binding(monkeypatch, tmp_path):
@@ -407,7 +431,9 @@ def test_database_unavailable_is_reported_and_failed_write_is_not_claimed_as_sav
     unavailable = TestClient(create_app(
         artifact=make_artifact(), database_path=blocked_parent / "history.sqlite3"
     ))
-    health = unavailable.get("/healthz").json()
+    health_response = unavailable.get("/healthz")
+    assert health_response.status_code == 503
+    health = health_response.json()
     assert health["api_running"] is True
     assert health["model_ready"] is True
     assert health["database_ready"] is False
@@ -444,6 +470,52 @@ def test_incompatible_artifacts_are_rejected(tmp_path):
     wrong_order = BoundaryModel()
     wrong_order.feature_names_in_ = list(reversed(FEATURE_NAMES))
     assert client_with_test_model(wrong_order).get("/healthz").json()["model_ready"] is False
+
+
+def _write_joblib_bytes(path, artifact):
+    buffer = io.BytesIO()
+    joblib.dump(artifact, buffer)
+    path.write_bytes(buffer.getvalue())
+
+
+def test_load_model_artifact_accepts_base64_encoded_joblib_file(tmp_path):
+    artifact_path = tmp_path / "url-model.b64"
+    buffer = io.BytesIO()
+    joblib.dump(make_artifact(), buffer)
+    artifact_path.write_bytes(base64.b64encode(buffer.getvalue()))
+
+    loaded = load_model_artifact(artifact_path)
+
+    assert loaded["model_version"] == MODEL_VERSION
+    assert loaded["feature_names"] == list(FEATURE_NAMES)
+
+
+def test_load_model_artifact_rejects_invalid_base64_file(tmp_path):
+    artifact_path = tmp_path / "invalid-model.b64"
+    artifact_path.write_bytes(b"this is not valid base64!!!")
+
+    with pytest.raises(ModelArtifactError, match="could not be loaded"):
+        load_model_artifact(artifact_path)
+
+
+def test_load_model_artifact_rejects_incompatible_base64_artifact(tmp_path):
+    artifact_path = tmp_path / "incompatible-model.b64"
+    buffer = io.BytesIO()
+    joblib.dump({"model": BoundaryModel()}, buffer)
+    artifact_path.write_bytes(base64.b64encode(buffer.getvalue()))
+
+    with pytest.raises(ModelArtifactError, match="metadata is incomplete"):
+        load_model_artifact(artifact_path)
+
+
+def test_load_model_artifact_keeps_binary_joblib_support(tmp_path):
+    artifact_path = tmp_path / "url-model.bin"
+    _write_joblib_bytes(artifact_path, make_artifact())
+
+    loaded = load_model_artifact(artifact_path)
+
+    assert loaded["model_version"] == MODEL_VERSION
+    assert loaded["feature_names"] == list(FEATURE_NAMES)
 
 
 def test_inference_failure_is_generic_and_does_not_expose_exception_details():

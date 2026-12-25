@@ -31,6 +31,8 @@ Content-Type: text/html; charset=utf-8
     assert parsed.received_count == 1
     assert len(parsed.links) == 3
     assert parsed.links[0].sources == {"plain_text", "html_href"}
+    assert "Visit https://example.test/path" in parsed.classifier_text
+    assert "same html" in parsed.classifier_text
 
 
 def test_defanged_and_non_http_links_are_never_active():
@@ -116,6 +118,7 @@ Content-Type: text/html
     assert body["headers"]["From"] == "sender@example.test"
     assert body["headers"]["Reply-To"] == "reply@example.test"
     assert body["extracted_link_count"] == 2
+    assert body["email_classification"]["status"] in {"available", "unavailable"}
     assert len(body["links"]) == 2
     for link in body["links"]:
         assert link["model_version"] == "url-classifier-3"

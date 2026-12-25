@@ -1,8 +1,11 @@
-export type AnalysisSource = 'url' | 'email'
+import { WEBSITE_INSPECTION_ENABLED } from '../../runtimeConfig'
+
+export type AnalysisSource = 'url' | 'email' | 'website'
 
 const sources: { id: AnalysisSource; label: string }[] = [
   { id: 'url', label: 'URL' },
   { id: 'email', label: 'EMAIL' },
+  ...(WEBSITE_INSPECTION_ENABLED ? [{ id: 'website' as const, label: 'LIVE PAGE' }] : []),
 ]
 
 type AnalysisSourceSelectorProps = {

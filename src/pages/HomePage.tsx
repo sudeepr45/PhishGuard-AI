@@ -28,10 +28,10 @@ export function HomePage({ onAnalyze, navigate }: HomePageProps) {
       <section className="home-section-card" aria-labelledby="start-title">
         <span className="section-index">CHOOSE AN EXPERIENCE</span>
         <h2 id="start-title">What would you like to check?</h2>
-        <p>Both entry points use the existing URL model. Email screening extracts and screens links; it does not classify the email itself.</p>
+        <p>URL analysis returns URL model signals. Email screening adds a separate research text-model signal and screens extracted links with the URL model.</p>
         <div className="navigation-cards">
           <button className="navigation-card" type="button" onClick={() => navigate('/analyze')}><strong>Analyze a URL</strong><span>Submit one HTTP(S) address and review the model’s prediction and evidence.</span><b>Open URL analysis →</b></button>
-          <button className="navigation-card" type="button" onClick={() => navigate('/email')}><strong>Screen email links</strong><span>Paste message text to parse selected headers and screen supported links offline.</span><b>Open email screening →</b></button>
+          <button className="navigation-card" type="button" onClick={() => navigate('/email')}><strong>Inspect an email</strong><span>Paste message text for a separate text-model signal and supported link screening.</span><b>Open email screening →</b></button>
         </div>
       </section>
 
@@ -58,7 +58,7 @@ export function HomePage({ onAnalyze, navigate }: HomePageProps) {
       <section className="home-section-card" id="limitations" aria-labelledby="limits-title">
         <span className="section-index">LIMITATIONS & AWARENESS</span>
         <h2 id="limits-title">Use the result as a prompt to look closer.</h2>
-        <p>PhishGuard AI does not visit websites, inspect page content, check live reputation, verify email senders, or provide a trained email classifier. The project’s independent evaluation also found substantial false positives, so these predictions should not be used as the only security control.</p>
+        <p>PhishGuard AI provides URL and email-text screening, optional Safe Browsing reputation lookup, domain SPF/DKIM/DMARC DNS inspection, and bounded static website inspection. These checks do not prove a message passed authentication or that a destination is safe. Independent email validation found substantial false positives, so predictions should not be used as the only security control.</p>
         <div className="awareness-note">When a message pressures you to act, open the service through a known bookmark or type its address yourself instead of following an unexpected link.</div>
       </section>
     </div>

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { PUBLIC_DEMO_MODE } from '../../runtimeConfig'
+import { PUBLIC_DEMO_MODE, WEBSITE_INSPECTION_ENABLED } from '../../runtimeConfig'
 
 type AppShellProps = {
   children: ReactNode
@@ -12,6 +12,7 @@ const GITHUB_URL = 'https://github.com/sudeepr45/PhishGuard-AI'
 const navigation = [
   { label: 'Home', href: '/', mark: 'H' },
   { label: 'URL analysis', href: '/analyze', mark: 'U' },
+  ...(WEBSITE_INSPECTION_ENABLED ? [{ label: 'Website inspection', href: '/inspect', mark: 'W' }] : []),
   { label: 'Email screening', href: '/email', mark: 'E' },
   ...(!PUBLIC_DEMO_MODE ? [{ label: 'History', href: '/history', mark: 'R' }] : []),
   { label: 'About', href: '/about', mark: 'A' },
@@ -99,7 +100,7 @@ export function AppShell({ children, currentPath, navigate }: AppShellProps) {
         </section>
         <section className="side-info-card side-limit-card">
           <span className="side-label">LIMITATIONS</span>
-          <p>No live reputation, page inspection, sender authentication, or trained email classifier.</p>
+          <p>Live reputation is optional and external. DNS policy checks do not authenticate a message; static inspection does not execute a browser.</p>
           <a href="/about#limitations" onClick={(event) => handleNavigation(event, '/about#limitations')}>Read limitations <span aria-hidden="true">→</span></a>
         </section>
       </aside>

@@ -4,13 +4,13 @@
 Final-year B.Tech Information Science and Engineering project, REVA University<br>
 Academic year 2025–2026
 
-PhishGuard AI accepts an HTTP(S) URL string, extracts 17 deterministic lexical and structural URL measurements, and returns a prediction from the selected Logistic Regression model. Training and API inference use the same canonical URL representation. The local React application displays the prediction, uncalibrated model scores, model metadata, a separate novelty result, and mathematical Logistic Regression contributions alongside measured inputs. Successful URL analyses are stored in a local SQLite database; pasted email triage remains transient.
+PhishGuard AI classifies HTTP(S) URL strings using 17 deterministic lexical and structural measurements. The local React application displays the selected Logistic Regression prediction, uncalibrated model scores, model metadata, a separate novelty result, and mathematical contributions. It also offers transient email text/link screening, domain DNS policy inspection, an optional Safe Browsing lookup, and local-only static website inspection. Successful URL analyses are stored in local SQLite; pasted email and inspection requests are transient.
 
-This is a research classifier, not a verified security verdict. It does not visit the submitted destination, inspect a page, look up reputation, or verify current safety.
+This is a research application, not a verified security verdict. URL classification never visits the submitted destination. The separate website inspection fetches bounded static HTML only in local development and is disabled in production builds and on Render.
 
 ## Abstract
 
-PhishGuard AI is a local web application for studying phishing classification from URL text. It validates HTTP(S) input, derives 17 deterministic URL features, and applies a frozen StandardScaler plus class-balanced Logistic Regression pipeline. A separately trained Isolation Forest reports structural novelty. The React interface also supports transient offline email link triage and local SQLite history. Experiments show strong performance on a grouped split of the UCI snapshot, but poor external generalization, including an 86.19% legitimate false-positive rate on the evaluated external set.
+PhishGuard AI is a research application for URL and email screening. URL classification validates HTTP(S) input, derives 17 deterministic URL features, and applies a frozen StandardScaler plus class-balanced Logistic Regression pipeline. A separately trained Isolation Forest reports structural novelty. Email analysis runs a separate TF-IDF text baseline and URL link screening; DNS policy checks and opt-in reputation lookup remain separate signals. Experiments show poor external URL and email generalization, including high false-positive rates.
 
 ## Problem and purpose
 
@@ -18,9 +18,10 @@ Phishing links can imitate legitimate services and exploit URL patterns to misle
 
 ### Objectives
 
-- Build a local URL-only classification workflow with safe input validation and no destination fetching.
+- Build a URL-only classification workflow with safe input validation; keep destination fetching in a separate, local-only inspection feature.
 - Use reproducible preprocessing, ordered feature extraction, saved model artifacts, and a separate novelty signal.
-- Provide offline email header and link triage without presenting it as email authentication.
+- Provide transient email text and link screening without presenting it as email authentication.
+- Inspect domain-level SPF, DKIM and DMARC DNS policy without claiming message-level authentication.
 - Retain useful URL analysis history while minimizing stored URL secrets and automatically expiring old records.
 - Report dataset, held-out, and external results separately, including known generalization failures.
 
@@ -36,27 +37,37 @@ The existing baseline is manual inspection of a URL or email, which can be incon
 - Per-analysis Logistic Regression contributions that reconstruct the phishing logit, clearly separated from measured URL characteristics.
 - A separately loaded `url-novelty-1` Isolation Forest result; missing novelty artifacts do not disable URL classification.
 - Transient offline email header parsing and HTTP(S) link screening from plain text and HTML `href` values. Email messages and extracted email URLs are not saved.
+- An independent email-text model, reported separately from URL link predictions. Its external legitimate false-positive rate is 35%, so it is not suitable for operational blocking.
+- User-triggered SPF/DMARC DNS and selector-specific DKIM record checks. DNS presence does not establish that a message passed authentication.
+- Optional Google Safe Browsing reputation lookup. The URL is sent to Google; a missing key or provider failure is unavailable, never a clean result.
+- Local-development-only static website inspection with SSRF guards, bounded fetches and no script execution. It is disabled in production Vite builds and forcibly disabled on Render.
 - Persistent, local SQLite analysis history with pagination, saved-record details and deletion.
-- Home, URL Analysis, Email Analysis, History and About pages.
+- Home, URL Analysis, local Website Inspection, Email Analysis, History and About pages.
 - A class-balanced Logistic Regression baseline and Random Forest challenger, selected using the documented validation-only rule.
 - Independent external dataset evaluation with raw URL feature recomputation, overlap exclusion, frozen thresholds and saved provenance.
 
-**Technology:** React 19, TypeScript, Vite 8, FastAPI, Python 3.12.10, pandas, scikit-learn, `tldextract`, and SQLite.
+**Technology:** React 19, TypeScript, Vite 8, FastAPI, Python 3.12.10, pandas, scikit-learn, `tldextract`, dnspython (non-Windows DNS), Windows `Resolve-DnsName`, certifi, and SQLite.
 
 The model's 17 inputs are `url_length`, `hostname_length`, `hostname_dot_count`, `subdomain_count`, `hyphen_count`, `digit_count`, `is_ip_hostname`, `uses_https`, `authority_has_at_sign`, `percent_encoding_count`, `malformed_percent_count`, `path_length`, `path_segment_count`, `path_has_dot_segment`, `query_length`, `query_parameter_count`, and `has_fragment`. Definitions are in [backend/FEATURES.md](backend/FEATURES.md).
 
-There is no trained email classifier, webpage fetching or DOM inspection, external reputation lookup, live threat intelligence, SPF/DKIM/DMARC verification, calibrated probability estimate, or cloud-synced history. Novelty detection is experimental and is not a phishing verdict.
+Website Inspection is a separate bounded static HTML check. It reports partial page indicators without executing scripts or submitting forms; it is not a safety verdict. Email screening now includes a separately trained text baseline, user-triggered DNS policy inspection, and the existing URL link analysis. URL reputation is an optional Google Safe Browsing lookup that requires a backend API key. None of these results is a safety verdict or message authentication proof. Novelty detection is experimental and is not a phishing verdict.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   U[User] --> R[React frontend]
-  R -->|URL, email, and history API requests| V[Vite API proxy]
+  R -->|URL, email, DNS and history API requests| V[Vite API proxy]
   V -->|rewrite /api prefix| F[FastAPI]
   F --> E[Offline email parsing and link extraction]
   E -->|supported HTTP(S) links| X[URL validation and 17-feature extraction]
+  E --> EM[Separate email-text model]
   F --> X[URL validation and 17-feature extraction]
+  F --> D[SPF, DKIM and DMARC DNS checks]
+  F --> T[Optional Google Safe Browsing lookup]
+  F --> I[SSRF-checked static HTML inspection (local only)]
+  I -->|inspection JSON| V
+  T -->|submitted URL text| G[Google Safe Browsing]
   X --> M[Trained Logistic Regression]
   M -->|prediction, scores, metadata and features| F
   F -->|redacted URL and result, with retention cleanup| S[(SQLite history)]
@@ -67,9 +78,9 @@ flowchart LR
   F -->|history JSON response| V
 ```
 
-The Vite proxy removes `/api` and forwards requests to the local API at `127.0.0.1:8000`. Vite serves the frontend at `http://localhost:5173` by default. The API never fetches the submitted URL. Its stack is React and TypeScript in the browser, Vite for development/build and proxying, FastAPI/Pydantic for validation and JSON endpoints, scikit-learn/joblib for inference, and Python SQLite for local history.
+The Vite proxy removes `/api` and forwards requests to the local API at `127.0.0.1:8000` by default; set `VITE_API_PROXY_TARGET` for a different local port. Vite serves the frontend at `http://localhost:5173`. URL analysis never fetches a destination. Website inspection is a distinct route, enabled during local Vite development and omitted from the API whenever Render sets `RENDER=true`. The stack is React/TypeScript, Vite, FastAPI/Pydantic, scikit-learn/joblib, dnspython on non-Windows systems, Windows `Resolve-DnsName` on Windows, and SQLite for local history.
 
-For anonymous public deployment, see [deployment configuration](docs/DEPLOYMENT.md). Set `PHISHGUARD_PUBLIC_DEMO=true` on the backend and build the frontend with `VITE_PUBLIC_DEMO=true`; analyses remain real but are not saved, and shared history routes are disabled. The frontend API base can be set with `VITE_API_BASE_URL`; its default `/api` preserves the local proxy workflow.
+For anonymous public deployment, see [deployment configuration](docs/DEPLOYMENT.md). Set `PHISHGUARD_PUBLIC_DEMO=true` on the backend and build the frontend with `VITE_PUBLIC_DEMO=true`; analyses remain real but are not saved, and shared history routes are disabled. Vercel builds hide `/inspect`; Render omits `/inspect-website`. The Vercel frontend does not host FastAPI. Keep inspection local until a destination-level egress control and abuse controls exist.
 
 ## Dataset and model
 
@@ -161,19 +172,18 @@ The build runs TypeScript project checks (`tsc -b`) before the Vite production b
 
 ## API and user workflow
 
-The frontend routes are Home (`/`), URL Analysis (`/analyze`), Email Analysis (`/email`), History (`/history` and `/history/{id}`), and About (`/about`). The API provides `GET /healthz`, `POST /analyze`, `POST /analyze-email`, `GET /history`, `GET /history/{analysis_id}`, `DELETE /history/{analysis_id}`, and confirmed `DELETE /history?confirm=true`. See [docs/API_AND_DATABASE.md](docs/API_AND_DATABASE.md) for exact fields, statuses and examples.
+The frontend routes are Home (`/`), URL Analysis (`/analyze`), development-only Website Inspection (`/inspect`), Email Analysis (`/email`), History (`/history` and `/history/{id}`), and About (`/about`). The API provides `GET /healthz`, `POST /analyze`, `POST /analyze-email`, `POST /email-authentication`, `POST /threat-intel`, history routes, and local-only `POST /inspect-website`. See [docs/API_AND_DATABASE.md](docs/API_AND_DATABASE.md), [docs/WEBSITE_INSPECTION.md](docs/WEBSITE_INSPECTION.md), and [docs/EMAIL_CLASSIFIER.md](docs/EMAIL_CLASSIFIER.md).
 
 ## Future enhancements
 
 - Evaluate on time-separated URL feeds with auditable labels and row-level source provenance.
 - If operational use is ever considered, define a separate calibration dataset and false-positive/false-negative target before studying thresholds or retraining.
-- Add optional, explicitly configured live reputation checks only with a separate SSRF-safe service design and privacy review.
-- Extend email capabilities with verified sender-authentication checks and a separately evaluated email-level classifier.
+- Evaluate the separate email classifier on additional time-separated, independently sourced real-world corpora before operational use.
 - Consider encrypted or per-user history only if a future product requires multi-user storage; the current local application does not provide identity or encryption.
 
 ## Limitations
 
-- The phishing classifier and separate novelty detector use URL text only. Email support is offline header parsing and URL screening, not email classification. Destinations are not retrieved; web pages are not inspected; reputation services and sender authentication are not checked.
+- The URL classifier and separate novelty detector use URL text only. The email-text classifier is an independent research baseline with high false positives on its independent validation corpus. Domain DNS inspection does not establish message-level authentication. Opt-in Safe Browsing queries send submitted URL text to Google and depend on a backend API key and quota. Static website inspection fetches bounded HTML but misses JavaScript-rendered and later-loaded content.
 - Its two class scores are uncalibrated classifier outputs, not calibrated probabilities.
 - Logistic Regression coefficient contributions explain the model's additive logit arithmetic; they are not causal explanations. The separate measured URL features describe inputs and do not prove malicious intent.
 - Isolation Forest novelty results identify structural deviation from legitimate training URLs. Unusual does not mean phishing, and familiar does not mean legitimate; novelty does not change the phishing prediction.
@@ -182,6 +192,6 @@ The frontend routes are Home (`/`), URL Analysis (`/analyze`), Email Analysis (`
 - External testing is limited by shared public feed sources and absent row-level provenance. Its high false-positive rate and the novelty detector's below-chance ROC-AUC are reported without tuning.
 - History is stored in local SQLite, which is not encrypted. Credentials, query strings, and URL fragments are removed from the stored URL; URL paths and derived feature snapshots can still contain identifying information. Default retention is 30 days, and Clear All remains available in the History page.
 
-Email is handled only through transient offline header parsing and URL screening. SPF/DKIM/DMARC are not independently verified. Webpage fetching and DOM analysis are not implemented.
+Email content is handled transiently by an email-text model and URL triage; neither is saved. SPF, DKIM, and DMARC DNS policies can be inspected, but this does not authenticate an individual message. Website inspection uses bounded static HTML parsing; it does not render a browser DOM or execute scripts.
 
 See [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md) for a short demonstration plan and [docs/DELIVERY_CHECKLIST.md](docs/DELIVERY_CHECKLIST.md) for packaging and verification items.

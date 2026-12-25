@@ -2,8 +2,10 @@ import { useState, type FormEvent } from 'react'
 import { AnalysisResultView } from '../components/analysis/AnalysisResultView'
 import { AnalysisSourceSelector, type AnalysisSource } from '../components/analysis/AnalysisSourceSelector'
 import { EmailAnalysisPage } from './EmailAnalysisPage'
+import { WebsiteInspectionPage } from './WebsiteInspectionPage'
 import { analyzeUrl, ApiError, validateUrlInput, type UrlAnalysis } from '../services/urlAnalysis'
 import { PUBLIC_DEMO_MODE } from '../runtimeConfig'
+import { checkThreatIntel, type ThreatIntelResult } from '../services/threatIntel'
 import './AnalyzePage.css'
 
 type Props = { initialUrl?: string; initialResult?: UrlAnalysis }
@@ -17,9 +19,20 @@ export function AnalyzePage({ initialUrl = '', initialResult }: Props) {
   const [error, setError] = useState('')
   const [validationError, setValidationError] = useState('')
   const [result, setResult] = useState<UrlAnalysis | null>(initialResult ?? null)
+  const [reputation, setReputation] = useState<ThreatIntelResult | null>(null)
+  const [reputationState, setReputationState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
+  const [reputationError, setReputationError] = useState('')
 
   function changeUrl(value: string) {
     setUrl(value); setState('idle'); setError(''); setValidationError(''); setResult(null)
+    setReputation(null); setReputationState('idle'); setReputationError('')
+  }
+
+  async function runReputationCheck() {
+    if (!result || reputationState === 'loading') return
+    setReputationState('loading'); setReputation(null); setReputationError('')
+    try { setReputation(await checkThreatIntel(result.normalized_url)); setReputationState('success') }
+    catch (cause) { setReputationError(cause instanceof Error ? cause.message : 'Lookup failed.'); setReputationState('error') }
   }
 
   async function runAnalysis(value: string) {
@@ -40,6 +53,7 @@ export function AnalyzePage({ initialUrl = '', initialResult }: Props) {
   }
 
   if (source === 'email') return <EmailAnalysisPage onSelectSource={setSource} />
+  if (source === 'website') return <WebsiteInspectionPage onSelectSource={setSource} />
 
   return <div className="analysis-page">
     <header className="page-hero analysis-hero">
@@ -70,7 +84,7 @@ export function AnalyzePage({ initialUrl = '', initialResult }: Props) {
 
     <section className={`analysis-status state-${state}`} aria-labelledby="status-title" aria-live="polite">
       <div className="result-state-heading"><span className="section-index">ANALYSIS RESULT</span><h2 id="status-title">
-        {state === 'loading' ? 'Checking the URL…' : state === 'success' ? 'The model’s prediction' : state === 'error' ? 'Analysis unavailable' : state === 'invalid' ? 'Check the URL' : 'Your result will appear here'}
+        {state === 'loading' ? 'Checking the URL…' : state === 'success' ? 'The model’s prediction' : state === 'error' ? 'Unable to determine' : state === 'invalid' ? 'Check the URL' : 'Your result will appear here'}
       </h2></div>
       {state === 'loading' && <div className="loading-skeleton" role="status" aria-label="Analyzing URL"><span /><span /><span /></div>}
       {state === 'idle' && <p className="empty-result-copy">Enter a URL above to see the classifier’s prediction, model scores, and evidence.</p>}
@@ -78,13 +92,29 @@ export function AnalyzePage({ initialUrl = '', initialResult }: Props) {
       {state === 'error' && <div className="inline-error" role="alert"><p>{error}</p><button className="button button-secondary" type="button" onClick={() => void runAnalysis(url)}>Try again</button></div>}
       {result && state === 'success' && <>
         <AnalysisResultView result={result} />
+        <section className="threat-intel-panel" aria-labelledby="threat-intel-title">
+          <div className="result-state-heading"><span className="section-index">SEPARATE REPUTATION LOOKUP</span><h3 id="threat-intel-title">Google Safe Browsing</h3></div>
+          <p>This optional check sends the submitted URL to Google Safe Browsing. Google may use submitted URLs to maintain its service. Results can include false positives and false negatives. The lookup does not change the Logistic Regression prediction or Isolation Forest result.</p>
+          <button type="button" className="button button-secondary" onClick={() => void runReputationCheck()} disabled={reputationState === 'loading'}>
+            {reputationState === 'loading' ? 'Checking reputation…' : 'Check known threat lists'}
+          </button>
+          {reputationState === 'loading' && <p role="status">Waiting for the reputation service…</p>}
+          {reputationState === 'error' && <p role="alert">{reputationError}</p>}
+          {reputation && <div className={`threat-intel-result threat-${reputation.status}`} aria-live="polite">
+            <strong>{reputation.status === 'known_threat' ? 'Possible threat-list match' : reputation.status === 'no_match' ? 'No match returned' : reputation.status === 'rate_limited' ? 'Lookup rate limited' : 'Lookup unavailable'}</strong>
+            {reputation.status === 'known_threat' && <><p>This URL may match a Google Safe Browsing threat list. Categories: {reputation.threat_types?.join(', ') || 'unspecified'}.</p><p><a href="https://developers.google.com/safe-browsing/v4/advisory" target="_blank" rel="noreferrer">Advisory provided by Google</a></p></>}
+            {reputation.status === 'unavailable' && <p>{reputation.reason === 'not_configured' ? 'The backend API key is not configured.' : 'No reputation conclusion is available.'}</p>}
+            {reputation.status === 'rate_limited' && <p>The provider quota or rate limit was reached. This is not a clean result.</p>}
+            {(reputation.status === 'no_match' || reputation.status === 'known_threat') && <p>{reputation.interpretation}</p>}
+          </div>}
+        </section>
         <button type="button" className="button button-secondary analyze-another" onClick={() => changeUrl('')}>Analyze another URL</button>
       </>}
     </section>
 
     <section className="analysis-limitations content-card" aria-labelledby="limits-title">
       <span className="section-index">SCOPE</span><h2 id="limits-title">What this result can tell you</h2>
-      <p>The classifier uses 17 URL-string features from the PhiUSIIL dataset. It does not analyze page content, check domain reputation, or establish that a destination is safe. Treat the output as a research model prediction.</p>
+      <p>The classifier uses 17 URL-string features from the PhiUSIIL dataset. It does not analyze page content or establish that a destination is safe. The optional Google Safe Browsing lookup is a separate reputation check. Treat model output as a research prediction.</p>
     </section>
   </div>
 }

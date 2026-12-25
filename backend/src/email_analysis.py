@@ -38,6 +38,7 @@ class EmailTriageInput:
     unsupported_links: list[dict[str, str]]
     truncated: bool
     mime_parts_examined: int
+    classifier_text: str
 
 
 class _HrefParser(HTMLParser):
@@ -52,6 +53,21 @@ class _HrefParser(HTMLParser):
                     self.hrefs.append(value)
 
     handle_startendtag = handle_starttag
+
+
+class _VisibleTextParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.size = 0
+
+    def handle_data(self, data: str):
+        remaining = MAX_EMAIL_BYTES - self.size
+        if remaining <= 0:
+            return
+        value = data[:remaining]
+        self.parts.append(value)
+        self.size += len(value)
 
 
 def _clean_url_candidate(candidate: str) -> str:
@@ -77,6 +93,7 @@ def parse_email(raw_email: str) -> EmailTriageInput:
     unsupported_seen: set[tuple[str, str]] = set()
     parts_examined = 0
     truncated = False
+    classifier_text_parts: list[str] = []
 
     def record(candidate: str, source: str):
         nonlocal truncated
@@ -139,9 +156,17 @@ def parse_email(raw_email: str) -> EmailTriageInput:
         except (LookupError, UnicodeError, ValueError):
             continue
         if content_type == "text/plain":
+            classifier_text_parts.append(text)
             for match in _URL_RE.finditer(text):
                 record(_clean_url_candidate(match.group(0)), "plain_text")
         else:
+            visible_parser = _VisibleTextParser()
+            try:
+                visible_parser.feed(text)
+                visible_parser.close()
+                classifier_text_parts.append(" ".join(visible_parser.parts))
+            except Exception:
+                pass
             parser = _HrefParser()
             try:
                 parser.feed(text)
@@ -160,4 +185,5 @@ def parse_email(raw_email: str) -> EmailTriageInput:
         unsupported_links=unsupported,
         truncated=truncated,
         mime_parts_examined=min(parts_examined, MAX_MIME_PARTS),
+        classifier_text="\n".join(classifier_text_parts)[:MAX_EMAIL_BYTES],
     )

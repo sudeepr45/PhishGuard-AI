@@ -23,14 +23,14 @@ The mapping and confusion orientation are correct; the poor results are preserve
 - The API returns model prediction, threshold, uncalibrated class scores, measured features, and per-feature standardized coefficient contributions that reconstruct the phishing logit.
 - The separate Isolation Forest returns an anomaly score, frozen threshold and availability status. A missing detector does not disable classification.
 - Successful URL analyses are stored locally in SQLite schema version 3 with their model-versioned explanation and novelty result. History supports pagination, details, individual deletion and confirmed clear-all. Version 1 records remain readable with null explanation/novelty fields; version 2 records retain their explanation and may have null novelty.
-- Email triage accepts pasted MIME or message text, parses selected headers, extracts supported links from plain text and HTML `href` values, and runs the URL models on those links. It is transient: no email content or extracted email link is saved. `Authentication-Results` is unverified text; SPF, DKIM and DMARC are not checked.
+- Email analysis accepts pasted MIME or message text, runs the separate email-text model when its artifact is available, parses selected headers, and runs URL models on extracted supported links. It is transient: no email content or extracted link is saved. `Authentication-Results` is unverified text; separate domain-level SPF, DKIM and DMARC DNS checks do not prove message authentication.
 - Invalid URLs receive a validation error. A missing/incompatible classifier makes health report `model_unavailable` and `/analyze` returns 503 without a prediction. A missing/incompatible novelty artifact leaves URL classification available and returns `novelty_detection.available: false`.
 
 ## Experimental capabilities, limitations and future work
 
 The standalone novelty result is experimental and is not combined with or used to alter the classifier output. Coefficient contributions are additive model arithmetic, not causal explanations. Class scores are uncalibrated and are not probabilities of real-world safety or phishing.
 
-Email support is URL screening, not an email classifier. No live website fetching, webpage/DOM inspection, sender-authentication verification, external reputation query, live threat feed, zero-day detection, or cloud history is implemented. The original model evaluation is a grouped snapshot split, not temporal validation. External dataset evidence is limited by shared public-feed provenance and shows a very high false-positive rate. Future work may investigate improved data provenance, temporal and feed-separated evaluation, email classification, and secure page analysis only with separately validated designs.
+The email classifier is an independent research baseline and had a 35% legitimate false-positive rate on its external validation set, so it is not ready for operational decisions. Optional Safe Browsing lookup sends the submitted URL to Google and requires a backend key and non-commercial use. Website inspection fetches bounded static HTML and does not execute scripts. The original URL model evaluation is a grouped snapshot split, not temporal validation. Future work should improve email data provenance and temporal validation and provide destination-level egress controls before hosting website inspection.
 
 ## Clean setup and launch (Windows PowerShell)
 
@@ -67,7 +67,7 @@ In a second terminal, from the repository root:
 npm.cmd run dev
 ```
 
-Open `http://localhost:5173`. Confirm the API at `http://127.0.0.1:8000/healthz` returns `status: ready`, `model_ready: true`, and `database_ready: true`.
+Open `http://localhost:5173`. Confirm the API at `http://127.0.0.1:8000/healthz` returns `status: ready`, `model_ready: true`, `novelty_ready: true` when the novelty artifact is supplied, and the expected database readiness for the selected mode.
 
 ## Demonstration sequence
 
@@ -91,7 +91,7 @@ Open `http://localhost:5173`. Confirm the API at `http://127.0.0.1:8000/healthz`
    --demo--
    ```
 
-   Show that both links receive URL predictions and the response says the email itself is not classified or saved. The example domains are not ground-truth samples.
+   Show the separate email-text output when its artifact is installed, plus URL predictions for extracted links. Explain that neither predictions nor DNS policy presence authenticate the message. The example domains are not ground-truth samples.
 3. **History:** show that the URL analysis appears with its stored explanation and novelty result. Confirm the email links did not add history. Open the detail view, then use individual deletion if desired. Do not clear a personal database.
 4. **Failure behavior (optional API demonstration):** a missing novelty artifact yields `available: false` while classifier analysis works. A missing classifier yields `model_unavailable` and HTTP 503, with no fabricated prediction. Malformed URL input returns HTTP 422.
 
@@ -106,7 +106,7 @@ npm.cmd run build
 git diff --check
 ```
 
-The completed run for this review: backend **73 passed**; frontend lint passed; production build passed; `git diff --check` passed. API integration used temporary SQLite databases and the active artifacts; no real user history was used.
+The completed run for this review: backend **149 passed** (12 warnings from scikit-learn solver/sample-size options); frontend **31 passed** across 10 test files; frontend lint passed; production TypeScript/Vite build passed; `git diff --check` passed. Tests use temporary SQLite databases and mocked external DNS/reputation/fetch services where appropriate. The review did not use or inspect the contents of the local SQLite history database.
 
 ## Files that must accompany the project
 

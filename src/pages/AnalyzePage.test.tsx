@@ -28,7 +28,7 @@ describe('AnalyzePage request states', () => {
     await user.type(screen.getByLabelText('HTTP OR HTTPS URL'), 'https://example.com/')
     await user.click(screen.getByRole('button', { name: /Analyze URL/ }))
 
-    expect(await screen.findByRole('heading', { name: 'Analysis unavailable' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Unable to determine' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 
@@ -45,5 +45,19 @@ describe('AnalyzePage request states', () => {
     await user.click(screen.getByRole('button', { name: /Analyze URL/ }))
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'No phishing pattern detected' })).toBeTruthy())
+  })
+
+  it('keeps the optional threat-intelligence result separate and distinguishes no match', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({
+      status: 'no_match', source: 'Google Safe Browsing',
+      interpretation: 'No match was returned; this does not establish safety.',
+    }) } as Response)
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    render(<AnalyzePage initialUrl="https://example.com/" initialResult={analysisPayload} />)
+    await user.click(screen.getByRole('button', { name: 'Check known threat lists' }))
+    expect(await screen.findByText('No match returned')).toBeTruthy()
+    expect(screen.getByText(/does not establish safety/)).toBeTruthy()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/threat-intel')
   })
 })

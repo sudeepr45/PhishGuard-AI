@@ -8,6 +8,7 @@ afterEach(() => {
   cleanup()
   window.history.replaceState({}, '', '/')
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 function prepareBrowserNavigation() {
@@ -22,13 +23,32 @@ function prepareBrowserNavigation() {
 }
 
 describe('application navigation', () => {
+  it('renders a direct visit to the website inspection route', () => {
+    prepareBrowserNavigation()
+    window.history.replaceState({}, '', '/inspect')
+    render(<App />)
+    expect(screen.getByRole('heading', { name: 'Inspect page signals without interacting.' })).toBeTruthy()
+  })
+
+  it('hides direct website inspection when production build config disables it', async () => {
+    vi.stubEnv('VITE_ENABLE_WEBSITE_INSPECTION', 'false')
+    vi.resetModules()
+    const { default: AppWithInspectionDisabled } = await import('./App')
+    prepareBrowserNavigation()
+    window.history.replaceState({}, '', '/inspect')
+    render(<AppWithInspectionDisabled />)
+    expect(window.location.pathname).toBe('/analyze')
+    expect(screen.queryByRole('link', { name: 'Website inspection' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Inspect page signals without interacting.' })).toBeNull()
+  })
+
   it('navigates to Email, History, and About from the sidebar', async () => {
     prepareBrowserNavigation()
     const user = userEvent.setup()
     render(<App />)
 
     await user.click(screen.getByRole('link', { name: /Email screening/ }))
-    expect(screen.getByRole('heading', { name: 'Screen the links in a message.' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Inspect the message and its links.' })).toBeTruthy()
 
     await user.click(screen.getByRole('link', { name: /History/ }))
     await waitFor(() => expect(screen.getByText('NO SAVED RECORDS')).toBeTruthy())

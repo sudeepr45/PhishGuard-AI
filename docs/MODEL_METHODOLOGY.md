@@ -130,4 +130,4 @@ An unusual URL means its measured structure deviates from the legitimate trainin
 
 ## Scope and future work
 
-The classifiers and novelty detector use URL strings only. The application also offers offline email header parsing and link triage, but has no email classifier. It does not fetch URLs, inspect webpage source or DOM, consult domain reputation, verify SPF/DKIM/DMARC, or use real-time threat feeds. Such capabilities are not implemented and would require separate design, data, evaluation and privacy review.
+This document describes only the URL classifiers and novelty detector, which use URL strings. The application separately offers transient email-text classification, extracted-link triage, optional Safe Browsing reputation lookup, domain DNS policy inspection, and static website inspection. Those features have separate limitations and are documented in [EMAIL_CLASSIFIER.md](EMAIL_CLASSIFIER.md), [API_AND_DATABASE.md](API_AND_DATABASE.md), and [WEBSITE_INSPECTION.md](WEBSITE_INSPECTION.md). URL model output does not establish destination safety.

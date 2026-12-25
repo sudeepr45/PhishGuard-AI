@@ -3,6 +3,7 @@ import { analyzeUrl, ApiError, validateUrlInput } from './urlAnalysis'
 import { analysisPayload } from '../test/fixtures'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -61,6 +62,28 @@ describe('analyzeUrl API contract', () => {
       name: 'ApiError',
       status: 503,
       message: 'The model is unavailable.',
+    })
+  })
+
+  it('allows time for a sleeping Render service to wake during URL analysis', async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    let settled = false
+    const request = analyzeUrl('https://example.com/').then(
+      () => { settled = true; return null },
+      (error: unknown) => { settled = true; return error },
+    )
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(settled).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(await request).toMatchObject({
+      name: 'ApiError',
+      message: 'The analysis service timed out. Try again later.',
     })
   })
 })

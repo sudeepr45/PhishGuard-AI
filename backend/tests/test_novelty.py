@@ -206,6 +206,7 @@ def test_analysis_persists_and_returns_separate_novelty_result(tmp_path):
         artifact=test_model, novelty_artifact=detector_artifact,
         database_path=tmp_path / "novelty.sqlite3",
     ))
+    assert client.get("/healthz").json()["novelty_ready"] is True
     response = client.post("/analyze", json={"url": "https://example.test/path"})
     assert response.status_code == 200
     result = response.json()
