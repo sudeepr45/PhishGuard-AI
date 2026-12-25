@@ -4,9 +4,9 @@
 Final-year B.Tech Information Science and Engineering project, REVA University<br>
 Academic year 2025–2026
 
-PhishGuard AI classifies HTTP(S) URL strings using 17 deterministic lexical and structural measurements. The local React application displays the selected Logistic Regression prediction, uncalibrated model scores, model metadata, a separate novelty result, and mathematical contributions. It also offers transient email text/link screening, domain DNS policy inspection, an optional Safe Browsing lookup, and local-only static website inspection. Successful URL analyses are stored in local SQLite; pasted email and inspection requests are transient.
+PhishGuard AI classifies HTTP(S) URL strings using 17 deterministic lexical and structural measurements. The React application displays the selected Logistic Regression prediction, uncalibrated model scores, model metadata, a separate novelty result, and mathematical contributions. It also offers transient email text/link screening, domain DNS policy inspection, an optional Safe Browsing lookup, capability-gated static website inspection, and URL history. In public-demo mode, redacted URL result records are kept only in browser local storage; they are never sent to backend history. Email content is never stored.
 
-This is a research application, not a verified security verdict. URL classification never visits the submitted destination. The separate website inspection fetches bounded static HTML only in local development and is disabled in production builds and on Render.
+This is a research application, not a verified security verdict. URL classification never visits the submitted destination. Website inspection appears only when `/healthz` explicitly reports the capability; Render currently omits that route until destination-level egress and abuse controls are available.
 
 ## Abstract
 
@@ -41,7 +41,7 @@ The existing baseline is manual inspection of a URL or email, which can be incon
 - User-triggered SPF/DMARC DNS and selector-specific DKIM record checks. DNS presence does not establish that a message passed authentication.
 - Optional Google Safe Browsing reputation lookup. The URL is sent to Google; a missing key or provider failure is unavailable, never a clean result.
 - Local-development-only static website inspection with SSRF guards, bounded fetches and no script execution. It is disabled in production Vite builds and forcibly disabled on Render.
-- Persistent, local SQLite analysis history with pagination, saved-record details and deletion.
+- Local SQLite analysis history outside public-demo mode; public-demo URL history is browser-local, capped, redacted, and deletable. Neither mode stores email content.
 - Home, URL Analysis, local Website Inspection, Email Analysis, History and About pages.
 - A class-balanced Logistic Regression baseline and Random Forest challenger, selected using the documented validation-only rule.
 - Independent external dataset evaluation with raw URL feature recomputation, overlap exclusion, frozen thresholds and saved provenance.
@@ -50,14 +50,14 @@ The existing baseline is manual inspection of a URL or email, which can be incon
 
 The model's 17 inputs are `url_length`, `hostname_length`, `hostname_dot_count`, `subdomain_count`, `hyphen_count`, `digit_count`, `is_ip_hostname`, `uses_https`, `authority_has_at_sign`, `percent_encoding_count`, `malformed_percent_count`, `path_length`, `path_segment_count`, `path_has_dot_segment`, `query_length`, `query_parameter_count`, and `has_fragment`. Definitions are in [backend/FEATURES.md](backend/FEATURES.md).
 
-Website Inspection is a separate bounded static HTML check. It reports partial page indicators without executing scripts or submitting forms; it is not a safety verdict. Email screening now includes a separately trained text baseline, user-triggered DNS policy inspection, and the existing URL link analysis. URL reputation is an optional Google Safe Browsing lookup that requires a backend API key. None of these results is a safety verdict or message authentication proof. Novelty detection is experimental and is not a phishing verdict.
+Website Inspection is a separate bounded static HTML check. It reports partial page indicators without executing scripts or submitting forms; it is not a safety verdict. The frontend checks `/healthz` and shows the route and LIVE PAGE selector only when the backend advertises the endpoint. The public Render service currently keeps it disabled. Email screening includes a separate text baseline, user-triggered DNS policy inspection, and URL link analysis. URL reputation is an optional Google Safe Browsing lookup that requires a backend API key. None of these results is a safety verdict or message authentication proof. Novelty detection is experimental and is not a phishing verdict.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   U[User] --> R[React frontend]
-  R -->|URL, email, DNS and history API requests| V[Vite API proxy]
+  R -->|URL, email, DNS and capability API requests| V[Vite API proxy]
   V -->|rewrite /api prefix| F[FastAPI]
   F --> E[Offline email parsing and link extraction]
   E -->|supported HTTP(S) links| X[URL validation and 17-feature extraction]
@@ -70,17 +70,18 @@ flowchart LR
   T -->|submitted URL text| G[Google Safe Browsing]
   X --> M[Trained Logistic Regression]
   M -->|prediction, scores, metadata and features| F
-  F -->|redacted URL and result, with retention cleanup| S[(SQLite history)]
+  F -->|local-mode URL history only| S[(SQLite history)]
   F -->|analysis JSON response| V
   V --> R
-  R -->|history request| V
+  R -->|history request outside public demo| V
+  R -->|redacted result in public demo| B[(Browser local storage)]
   S -->|saved records| F
   F -->|history JSON response| V
 ```
 
-The Vite proxy removes `/api` and forwards requests to the local API at `127.0.0.1:8000` by default; set `VITE_API_PROXY_TARGET` for a different local port. Vite serves the frontend at `http://localhost:5173`. URL analysis never fetches a destination. Website inspection is a distinct route, enabled during local Vite development and omitted from the API whenever Render sets `RENDER=true`. The stack is React/TypeScript, Vite, FastAPI/Pydantic, scikit-learn/joblib, dnspython on non-Windows systems, Windows `Resolve-DnsName` on Windows, and SQLite for local history.
+The Vite proxy removes `/api` and forwards requests to the local API at `127.0.0.1:8000` by default; set `VITE_API_PROXY_TARGET` for a different local port. Vite serves the frontend at `http://localhost:5173`. URL analysis never fetches a destination. Website inspection controls appear only when the backend advertises the route through `/healthz`; Render currently omits it. The stack is React/TypeScript, Vite, FastAPI/Pydantic, scikit-learn/joblib, dnspython on non-Windows systems, Windows `Resolve-DnsName` on Windows, and SQLite for non-public local history.
 
-For anonymous public deployment, see [deployment configuration](docs/DEPLOYMENT.md). Set `PHISHGUARD_PUBLIC_DEMO=true` on the backend and build the frontend with `VITE_PUBLIC_DEMO=true`; analyses remain real but are not saved, and shared history routes are disabled. Vercel builds hide `/inspect`; Render omits `/inspect-website`. The Vercel frontend does not host FastAPI. Keep inspection local until a destination-level egress control and abuse controls exist.
+For anonymous public deployment, see [deployment configuration](docs/DEPLOYMENT.md). Set `PHISHGUARD_PUBLIC_DEMO=true` on the backend and build the frontend with `VITE_PUBLIC_DEMO=true`; backend persistence and shared history routes stay disabled, while redacted URL result summaries can be stored in browser local storage. Vercel serves only the frontend. Render omits `/inspect-website`, and the frontend hides inspection unless the backend explicitly advertises the capability. Keep it disabled until destination-level egress and abuse controls exist.
 
 ## Dataset and model
 
@@ -153,7 +154,7 @@ The API binds to `http://127.0.0.1:8000`. In a second terminal at the repository
 npm.cmd run dev
 ```
 
-Open `http://localhost:5173`. The Vite dev and preview configurations proxy `/api` requests to the local backend. The optional `PHISHGUARD_DB_PATH` selects a SQLite file; otherwise the database is created at `backend/data/analysis_history.sqlite3`. `PHISHGUARD_HISTORY_RETENTION_DAYS` defaults to 30; set it to `0` to disable automatic expiry or to another integer from 1 to 36,500. Cleanup runs on startup and during history reads/writes. Saved history strips URL credentials, query strings, and fragments; the full URL is still analyzed in memory, and saved feature snapshots reflect that full input. Local SQLite is not encrypted. Keep its file local and out of source control. See [.env.example](.env.example).
+Open `http://localhost:5173`. The Vite dev and preview configurations proxy `/api` requests to the local backend. The optional `PHISHGUARD_DB_PATH` selects a SQLite file; otherwise the database is created at `backend/data/analysis_history.sqlite3`. `PHISHGUARD_HISTORY_RETENTION_DAYS` defaults to 30; set it to `0` to disable automatic expiry or to another integer from 1 to 36,500. In non-public mode, SQLite history strips URL credentials, query strings, and fragments, though feature snapshots still reflect the full URL. In public-demo mode, the backend does not initialize SQLite; the frontend stores only redacted URL result records in the current browser. Email content is not stored in either mode. See [.env.example](.env.example).
 
 The API health endpoint is `http://127.0.0.1:8000/healthz`; interactive API documentation is at `http://127.0.0.1:8000/docs`.
 
@@ -172,7 +173,7 @@ The build runs TypeScript project checks (`tsc -b`) before the Vite production b
 
 ## API and user workflow
 
-The frontend routes are Home (`/`), URL Analysis (`/analyze`), development-only Website Inspection (`/inspect`), Email Analysis (`/email`), History (`/history` and `/history/{id}`), and About (`/about`). The API provides `GET /healthz`, `POST /analyze`, `POST /analyze-email`, `POST /email-authentication`, `POST /threat-intel`, history routes, and local-only `POST /inspect-website`. See [docs/API_AND_DATABASE.md](docs/API_AND_DATABASE.md), [docs/WEBSITE_INSPECTION.md](docs/WEBSITE_INSPECTION.md), and [docs/EMAIL_CLASSIFIER.md](docs/EMAIL_CLASSIFIER.md).
+The frontend routes are Home (`/`), URL Analysis (`/analyze`), capability-gated Website Inspection (`/inspect`), Email Analysis (`/email`), History (`/history` and `/history/{id}`), and About (`/about`). The API provides `GET /healthz` with a website-inspection capability signal, URL/email/DNS/reputation routes, backend history routes outside public-demo mode, and `POST /inspect-website` only when the security gate allows it. See [docs/API_AND_DATABASE.md](docs/API_AND_DATABASE.md), [docs/WEBSITE_INSPECTION.md](docs/WEBSITE_INSPECTION.md), and [docs/EMAIL_CLASSIFIER.md](docs/EMAIL_CLASSIFIER.md).
 
 ## Future enhancements
 
@@ -190,7 +191,7 @@ The frontend routes are Home (`/`), URL Analysis (`/analyze`), development-only 
 - The evaluation is a domain-grouped random split of one dataset snapshot, not temporal validation. Phishing prevalence in the held-out test labels was considered when selecting among candidate grouped splits.
 - Results do not establish future or live-web generalization, and the dataset's source labels cannot be independently verified for every record.
 - External testing is limited by shared public feed sources and absent row-level provenance. Its high false-positive rate and the novelty detector's below-chance ROC-AUC are reported without tuning.
-- History is stored in local SQLite, which is not encrypted. Credentials, query strings, and URL fragments are removed from the stored URL; URL paths and derived feature snapshots can still contain identifying information. Default retention is 30 days, and Clear All remains available in the History page.
+- Non-public history is stored in local SQLite, which is not encrypted. Public-demo history stays in browser local storage, stores only the origin rather than the submitted path/query/fragment, and retains numeric model results needed for the history view. Browser-local records have a 100-record cap and can be individually deleted or cleared. Email content and email-analysis results are not stored.
 
 Email content is handled transiently by an email-text model and URL triage; neither is saved. SPF, DKIM, and DMARC DNS policies can be inspected, but this does not authenticate an individual message. Website inspection uses bounded static HTML parsing; it does not render a browser DOM or execute scripts.
 

@@ -4,11 +4,11 @@ The FastAPI service binds to `127.0.0.1:8000`. When using the Vite app, the fron
 
 API interactive schema: `http://127.0.0.1:8000/docs`.
 
-`POST /inspect-website` is registered only when the backend inspection feature is enabled. It defaults on outside Render for local development, can be disabled with `PHISHGUARD_ENABLE_WEBSITE_INSPECTION=false`, and is always omitted when Render sets `RENDER=true`. Vercel production builds also hide the `/inspect` page. The endpoint is local-only until destination-level egress and abuse controls are available.
+`POST /inspect-website` is registered only when the backend inspection feature is enabled. It defaults on outside Render for local development, can be disabled with `PHISHGUARD_ENABLE_WEBSITE_INSPECTION=false`, and is always omitted when Render sets `RENDER=true`. `/healthz` exposes `website_inspection_available`; the frontend shows the page and LIVE PAGE selector only when that value is explicitly true. The endpoint remains unavailable on public Render until destination-level egress and abuse controls are available.
 
 ## `GET /healthz`
 
-Reports process, required classifier and SQLite readiness separately, plus whether the optional novelty detector loaded. It returns HTTP 503 when the classifier or required database is unavailable; missing novelty does not make URL classification unready.
+Reports process, required classifier and SQLite readiness separately, optional novelty readiness, and whether the website-inspection route is registered. It returns HTTP 503 when the classifier or required database is unavailable; missing novelty does not make URL classification unready.
 
 ```json
 {
@@ -16,11 +16,14 @@ Reports process, required classifier and SQLite readiness separately, plus wheth
   "api_running": true,
   "model_ready": true,
   "novelty_ready": true,
-  "database_ready": true
+  "database_ready": true,
+  "website_inspection_available": true
 }
 ```
 
 `status` is `ready`, `model_unavailable` or `database_unavailable`. Unready required resources return HTTP 503. In public-demo mode, `database_ready` is `null` because SQLite is intentionally not initialized.
+
+The frontend treats a missing or invalid `website_inspection_available` field as unknown and keeps inspection controls hidden. Public Render returns `false` while the endpoint is omitted by its deployment guard.
 
 ## `POST /analyze`
 
@@ -118,6 +121,8 @@ Opt-in Google Safe Browsing lookup for submitted URL text. The destination is no
 This independent endpoint performs bounded static HTML inspection. It accepts explicit HTTP(S) URLs on standard ports and returns `inspected`, `blocked`, or `unavailable`. It reports visible form, credential field, external link and selected anchor mismatch indicators. It never runs JavaScript or submits forms and never determines that a page is safe. Blocked/unavailable states are not negative findings. It is transient in local and public-demo modes and does not use SQLite. See [WEBSITE_INSPECTION.md](WEBSITE_INSPECTION.md) for the exact SSRF, timeout, redirect, content and response-size controls.
 
 ## `GET /history`
+
+These backend history routes are unavailable in public-demo mode. The public frontend instead uses browser local storage for a capped set of redacted URL result summaries; no browser history request is sent to these routes. Email bodies, headers and email-analysis results are not stored there. Records are local to one browser profile and can be deleted individually or cleared from the History page. Outside public-demo mode, these routes continue to use the existing SQLite database.
 
 Query parameters: `limit` is 1–100 (default 20); `offset` is zero or greater (default 0). Results are ordered newest first and tie-broken by descending ID. This abbreviated example shows a legacy record from before explanation and novelty persistence were added. Its null values are expected for old records; current successful analyses retain the model explanation and novelty result. Its prediction is model output, not ground truth for the domain.
 

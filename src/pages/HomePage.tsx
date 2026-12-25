@@ -1,12 +1,14 @@
 import { AnalysisInput, type InputMode } from '../components/home/AnalysisInput'
 import { PUBLIC_DEMO_MODE } from '../runtimeConfig'
+import type { WebsiteInspectionCapability } from '../services/serviceCapabilities'
 
 type HomePageProps = {
   onAnalyze: (mode: InputMode, value?: string) => Promise<void>
   navigate: (path: string) => void
+  websiteInspectionCapability: WebsiteInspectionCapability | 'checking'
 }
 
-export function HomePage({ onAnalyze, navigate }: HomePageProps) {
+export function HomePage({ onAnalyze, navigate, websiteInspectionCapability }: HomePageProps) {
   return <div className="home-page">
     <section className="home-hero" aria-labelledby="home-title">
       <div className="hero-copy">
@@ -20,7 +22,7 @@ export function HomePage({ onAnalyze, navigate }: HomePageProps) {
 
     <section className="home-info" aria-label="How analysis works">
       <article><span className="info-symbol">01</span><h2>URL text only</h2><p>The submitted address is analyzed without opening the destination.</p></article>
-      <article><span className="info-symbol">02</span><h2>{PUBLIC_DEMO_MODE ? 'Not retained' : 'Local history'}</h2><p>{PUBLIC_DEMO_MODE ? 'Public demo results are processed for this request and not saved.' : 'Completed URL analyses are saved to this installation’s local history.'}</p></article>
+      <article><span className="info-symbol">02</span><h2>{PUBLIC_DEMO_MODE ? 'Browser-local history' : 'Local history'}</h2><p>{PUBLIC_DEMO_MODE ? 'URL result records stay in this browser and are never sent to the API history service.' : 'Completed URL analyses are saved to this installation’s local history.'}</p></article>
       <article><span className="info-symbol">03</span><h2>Research prototype</h2><p>A model result is one signal, not a guarantee that a site is safe or malicious.</p></article>
     </section>
 
@@ -58,7 +60,12 @@ export function HomePage({ onAnalyze, navigate }: HomePageProps) {
       <section className="home-section-card" id="limitations" aria-labelledby="limits-title">
         <span className="section-index">LIMITATIONS & AWARENESS</span>
         <h2 id="limits-title">Use the result as a prompt to look closer.</h2>
-        <p>PhishGuard AI provides URL and email-text screening, optional Safe Browsing reputation lookup, domain SPF/DKIM/DMARC DNS inspection, and bounded static website inspection. These checks do not prove a message passed authentication or that a destination is safe. Independent email validation found substantial false positives, so predictions should not be used as the only security control.</p>
+        <p>PhishGuard AI provides URL and email-text screening, optional Safe Browsing reputation lookup, and domain SPF/DKIM/DMARC DNS inspection. These checks do not prove a message passed authentication or that a destination is safe. Independent email validation found substantial false positives, so predictions should not be used as the only security control.</p>
+        <p className="feature-capability-status" role="status">{websiteInspectionCapability === 'available'
+          ? 'This API currently supports bounded static website inspection. It does not execute scripts or establish that a site is safe.'
+          : websiteInspectionCapability === 'unknown' || websiteInspectionCapability === 'checking'
+            ? 'Website inspection is hidden until the API confirms the capability is available.'
+            : 'Website inspection is disabled on the public Render API until destination-level egress protections and abuse controls are available.'}</p>
         <div className="awareness-note">When a message pressures you to act, open the service through a known bookmark or type its address yourself instead of following an unexpected link.</div>
       </section>
     </div>

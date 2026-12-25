@@ -4,7 +4,9 @@ import { analysisPayload } from '../test/fixtures'
 
 afterEach(() => {
   vi.useRealTimers()
+  window.localStorage.clear()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('validateUrlInput', () => {
@@ -85,5 +87,77 @@ describe('analyzeUrl API contract', () => {
       name: 'ApiError',
       message: 'The analysis service timed out. Try again later.',
     })
+  })
+})
+
+describe('public-demo browser-local history', () => {
+  async function loadPublicDemoApi() {
+    vi.stubEnv('VITE_PUBLIC_DEMO', 'true')
+    vi.resetModules()
+    return import('./urlAnalysis')
+  }
+
+  it('saves only a redacted URL result locally and serves history without backend history requests', async () => {
+    const submittedUrl = 'https://alice:secret@example.com/private-token?session=hidden#fragment'
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ...analysisPayload, normalized_url: submittedUrl }),
+    } as Response)
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadPublicDemoApi()
+
+    await api.analyzeUrl(submittedUrl)
+    const stored = window.localStorage.getItem('phishguard.browser-history.v1')
+    expect(stored).toBeTruthy()
+    expect(stored).toContain('https://example.com')
+    for (const privatePart of ['alice', 'secret', 'private-token', 'session=hidden', '#fragment']) {
+      expect(stored).not.toContain(privatePart)
+    }
+
+    const page = await api.getAnalysisHistory(10, 0)
+    expect(page.total).toBe(1)
+    expect(page.items[0].normalized_url).toBe('https://example.com')
+    expect(await api.getAnalysisById(page.items[0].id)).toEqual(page.items[0])
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(['/api/analyze'])
+  })
+
+  it('supports deleting individual records and clearing browser-local history', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => analysisPayload,
+    } as Response)
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadPublicDemoApi()
+    await api.analyzeUrl('https://first.example/')
+    await api.analyzeUrl('https://second.example/')
+
+    const page = await api.getAnalysisHistory(10, 0)
+    expect(page.total).toBe(2)
+    expect((await api.deleteAnalysis(page.items[0].id)).deleted).toBe(true)
+    expect((await api.getAnalysisHistory()).total).toBe(1)
+    expect((await api.clearAnalysisHistory()).deleted_count).toBe(1)
+    expect((await api.getAnalysisHistory()).total).toBe(0)
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(['/api/analyze', '/api/analyze'])
+  })
+
+  it('does not persist email contents or email-analysis results', async () => {
+    const emailPayload = {
+      headers: { From: 'sender@example.test', 'Reply-To': null, 'Return-Path': null, Subject: 'private subject', Date: null },
+      authentication_results: [], authentication_results_warning: 'Unverified header text.',
+      received_header_count: 0, extracted_link_count: 0, phishing_link_count: 0, legitimate_link_count: 0,
+      unsupported_links: [], links: [], truncated: false, mime_parts_examined: 1,
+      triage_summary: 'No supported links found.', limitations: 'No link safety conclusion.',
+      email_classification: { status: 'unavailable', prediction: null, phishing_score: null, legitimate_score: null,
+        decision_threshold: null, model_version: null, model_algorithm: null, interpretation: 'No result.' },
+    }
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => emailPayload } as Response)
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadPublicDemoApi()
+    await api.analyzeEmail('Subject: private subject\n\nDo not store this message.')
+
+    expect(window.localStorage.getItem('phishguard.browser-history.v1')).toBeNull()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/analyze-email')
   })
 })

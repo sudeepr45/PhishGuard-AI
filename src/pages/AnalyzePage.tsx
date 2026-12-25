@@ -5,14 +5,19 @@ import { EmailAnalysisPage } from './EmailAnalysisPage'
 import { WebsiteInspectionPage } from './WebsiteInspectionPage'
 import { analyzeUrl, ApiError, validateUrlInput, type UrlAnalysis } from '../services/urlAnalysis'
 import { PUBLIC_DEMO_MODE } from '../runtimeConfig'
+import type { WebsiteInspectionCapability } from '../services/serviceCapabilities'
 import { checkThreatIntel, type ThreatIntelResult } from '../services/threatIntel'
 import './AnalyzePage.css'
 
-type Props = { initialUrl?: string; initialResult?: UrlAnalysis }
+type Props = {
+  initialUrl?: string
+  initialResult?: UrlAnalysis
+  websiteInspectionCapability?: WebsiteInspectionCapability | 'checking'
+}
 type State = 'idle' | 'invalid' | 'loading' | 'success' | 'error'
 const examples = ['https://example.com/account', 'https://accounts.google.com/signin']
 
-export function AnalyzePage({ initialUrl = '', initialResult }: Props) {
+export function AnalyzePage({ initialUrl = '', initialResult, websiteInspectionCapability = 'unknown' }: Props) {
   const [source, setSource] = useState<AnalysisSource>('url')
   const [url, setUrl] = useState(initialUrl)
   const [state, setState] = useState<State>(initialResult ? 'success' : 'idle')
@@ -65,13 +70,13 @@ export function AnalyzePage({ initialUrl = '', initialResult }: Props) {
 
     <section className="analysis-input-panel content-card" aria-labelledby="analysis-input-title">
       <div className="card-heading"><span className="section-index">INPUT</span><h2 id="analysis-input-title">URL to examine</h2></div>
-      <AnalysisSourceSelector selected="url" onSelect={setSource} />
+      <AnalysisSourceSelector selected="url" onSelect={setSource} websiteInspectionCapability={websiteInspectionCapability} />
       <form className="workspace-form" onSubmit={submit} noValidate>
         <label htmlFor="analysis-source-input" className="workspace-input-label">HTTP OR HTTPS URL</label>
         <input id="analysis-source-input" type="text" inputMode="url" value={url} onChange={(event) => changeUrl(event.target.value)}
           placeholder="https://example.com/login" autoComplete="url" aria-invalid={state === 'invalid'}
           aria-describedby={state === 'invalid' ? 'analysis-input-hint analysis-input-error' : 'analysis-input-hint'} />
-        <p id="analysis-input-hint" className="workspace-hint">{PUBLIC_DEMO_MODE ? 'Public demo analyses are not saved.' : 'Successful URL analyses are saved in this installation’s local history.'} A scheme-less host is treated as HTTPS.</p>
+        <p id="analysis-input-hint" className="workspace-hint">{PUBLIC_DEMO_MODE ? 'Public demo URL records are stored in this browser only and are never sent to the API history service.' : 'Successful URL analyses are saved in this installation’s local history.'} A scheme-less host is treated as HTTPS.</p>
         {state === 'invalid' && <p id="analysis-input-error" className="validation-message" role="alert">{validationError}</p>}
         <button type="submit" className="button button-primary workspace-submit" disabled={state === 'loading'}>
           {state === 'loading' ? 'Analyzing…' : 'Analyze URL'} <span aria-hidden="true">→</span>

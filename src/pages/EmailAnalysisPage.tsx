@@ -4,8 +4,12 @@ import { AnalysisResultView } from '../components/analysis/AnalysisResultView'
 import { CopyUrlActions } from '../components/analysis/CopyUrlActions'
 import { analyzeEmail, ApiError, type EmailAnalysis, type EmailLinkAnalysis } from '../services/urlAnalysis'
 import { inspectEmailAuthentication, type EmailAuthentication } from '../services/emailAuthentication'
+import type { WebsiteInspectionCapability } from '../services/serviceCapabilities'
 
-type Props = { onSelectSource: (source: AnalysisSource) => void }
+type Props = {
+  onSelectSource: (source: AnalysisSource) => void
+  websiteInspectionCapability?: WebsiteInspectionCapability | 'checking'
+}
 const MAX_EMAIL_BYTES = 256 * 1024
 const SAMPLE_EMAIL = `From: Account Team <notice@example.com>
 To: reader@example.net
@@ -21,7 +25,7 @@ https://accounts.google.com/signin
 
 This sample is not a real message. The URLs are sent to the active model only when you choose Screen links.`
 
-export function EmailAnalysisPage({ onSelectSource }: Props) {
+export function EmailAnalysisPage({ onSelectSource, websiteInspectionCapability = 'unknown' }: Props) {
   const [email, setEmail] = useState('')
   const [result, setResult] = useState<EmailAnalysis | null>(null)
   const [state, setState] = useState<'idle' | 'loading' | 'success' | 'error' | 'invalid'>('idle')
@@ -72,7 +76,7 @@ export function EmailAnalysisPage({ onSelectSource }: Props) {
 
     <section className="analysis-input-panel content-card" aria-labelledby="email-input-title">
       <div className="card-heading"><span className="section-index">INPUT</span><h2 id="email-input-title">Email content</h2><p>The message and extracted links are transient and are not saved.</p></div>
-      <AnalysisSourceSelector selected="email" onSelect={onSelectSource} />
+      <AnalysisSourceSelector selected="email" onSelect={onSelectSource} websiteInspectionCapability={websiteInspectionCapability} />
       <form className="workspace-form email-form" onSubmit={submit}>
         <label htmlFor="email-source-input" className="workspace-input-label">RAW EMAIL OR MESSAGE CONTENT</label>
         <textarea id="email-source-input" value={email} onChange={(event) => { setEmail(event.target.value); setState('idle'); setError(''); setResult(null) }}

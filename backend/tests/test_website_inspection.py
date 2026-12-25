@@ -378,6 +378,16 @@ def test_render_hard_disables_public_website_inspection_even_when_enabled(monkey
     assert not any(getattr(route, "path", None) == "/inspect-website" for route in app.routes)
     response = TestClient(app).post("/inspect-website", json={"url": "https://example.com/"})
     assert response.status_code == 404
+    assert TestClient(app).get("/healthz").json()["website_inspection_available"] is False
+
+
+def test_local_feature_switch_reports_unavailable_and_omits_route(monkeypatch):
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.setenv("PHISHGUARD_ENABLE_WEBSITE_INSPECTION", "false")
+    app = create_app(artifact=None)
+
+    assert not any(getattr(route, "path", None) == "/inspect-website" for route in app.routes)
+    assert TestClient(app).get("/healthz").json()["website_inspection_available"] is False
 
 
 def test_local_app_openapi_and_inspection_route_use_same_app(monkeypatch, tmp_path):

@@ -7,6 +7,7 @@
 .card-heading h2 { margin: 6px 0 0; font-size: 18px; letter-spacing: -.03em; }
 .card-heading p { margin: 6px 0 0; color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
 .analysis-source-selector { display: flex; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.feature-capability-status { margin: 9px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-secondary); background: var(--surface); font-size: 11px; line-height: 1.5; }
 .source-option { min-width: 100px; min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-secondary); background: var(--surface); font-size: 12px; font-weight: 620; cursor: pointer; }
 .source-option:hover { border-color: #c8c5ff; background: #f8f7ff; }
 .source-option.is-selected { border-color: #d7d4ff; color: var(--brand); background: #f0efff; }

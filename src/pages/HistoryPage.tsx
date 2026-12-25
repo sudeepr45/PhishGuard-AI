@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AnalysisResultView } from '../components/analysis/AnalysisResultView'
+import { PUBLIC_DEMO_MODE } from '../runtimeConfig'
 import {
   clearAnalysisHistory,
   deleteAnalysis,
@@ -154,7 +155,7 @@ function HistoryList({ navigate }: { navigate: (to: string) => void }) {
   return (
     <section className="history-page" aria-labelledby="history-title">
       <div className="eyebrow"><span className="eyebrow-line" /> PHISHGUARD AI / RECORDS</div>
-      <p className="kicker">LOCAL SQLITE HISTORY</p>
+      <p className="kicker">{PUBLIC_DEMO_MODE ? 'BROWSER-LOCAL HISTORY' : 'LOCAL SQLITE HISTORY'}</p>
       <div className="history-title-row">
         <div><h1 id="history-title">Your analysis history.</h1><p className="page-lede">Completed URL analyses saved on this device. Records are shown newest first.</p></div>
         <div className="history-actions">
@@ -165,7 +166,7 @@ function HistoryList({ navigate }: { navigate: (to: string) => void }) {
       {notice && <p className="history-notice" role="status">{notice}</p>}
       {loading && <p className="history-feedback" role="status">Loading saved analyses…</p>}
       {!loading && error && <div className="history-error" role="alert"><p>{error}</p><button className="button button-secondary" type="button" onClick={() => { setError(''); setLoading(true); void fetchPage(offset) }}>TRY AGAIN</button></div>}
-      {!loading && !error && page?.total === 0 && <div className="history-empty"><span className="section-index">NO SAVED RECORDS</span><h2>Your completed analyses will appear here.</h2><p>Submit a URL from the analyzer. Successful predictions are stored in the local database.</p><button className="button button-primary" type="button" onClick={() => navigate('/analyze')}>OPEN ANALYZER <span aria-hidden="true">→</span></button></div>}
+      {!loading && !error && page?.total === 0 && <div className="history-empty"><span className="section-index">NO SAVED RECORDS</span><h2>Your completed analyses will appear here.</h2><p>{PUBLIC_DEMO_MODE ? 'Submit a URL to save its result in this browser only. The record is never sent to backend history.' : 'Submit a URL from the analyzer. Successful predictions are stored in the local database.'}</p><button className="button button-primary" type="button" onClick={() => navigate('/analyze')}>OPEN ANALYZER <span aria-hidden="true">→</span></button></div>}
       {!loading && !error && page && page.total > 0 && <>
         <div className="history-summary"><span>{page.total.toLocaleString()} saved {page.total === 1 ? 'analysis' : 'analyses'}</span><span>PAGE {Math.floor(offset / PAGE_SIZE) + 1}</span></div>
         <div className="history-list">
@@ -187,7 +188,9 @@ function HistoryList({ navigate }: { navigate: (to: string) => void }) {
           <button className="button button-secondary" type="button" onClick={() => { setError(''); setLoading(true); setOffset(offset + PAGE_SIZE) }} disabled={!page.has_more || loading}>OLDER →</button>
         </nav>
       </>}
-      <p className="history-privacy">History is stored in local SQLite, which is not encrypted. Saved URLs omit credentials, query strings, and fragments; the saved model measurements still reflect the full URL submitted for analysis. Records expire after the configured retention period. Clear individual records or use Clear all at any time.</p>
+      <p className="history-privacy">{PUBLIC_DEMO_MODE
+        ? 'Public-demo URL history is stored in this browser’s local storage and is not sent to the API. Saved addresses retain only the scheme and hostname; credentials, paths, query strings, and fragments are omitted. Email messages and email-analysis results are never stored. Clear individual records or use Clear all at any time.'
+        : 'History is stored in local SQLite, which is not encrypted. Saved URLs omit credentials, query strings, and fragments; the saved model measurements still reflect the full URL submitted for analysis. Records expire after the configured retention period. Clear individual records or use Clear all at any time.'}</p>
     </section>
   )
 }

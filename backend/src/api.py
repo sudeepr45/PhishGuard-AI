@@ -623,8 +623,8 @@ def create_app(
 
     @app.get(
         "/healthz",
-        summary="Check API, model, novelty, and database readiness",
-        description="Reports process, required classifier and SQLite readiness, plus optional novelty-detector readiness.",
+        summary="Check API, model, novelty, database, and feature readiness",
+        description="Reports process, required classifier and SQLite readiness, optional novelty-detector readiness, and whether website inspection is registered.",
     )
     def health(request: Request):
         model_ready = request.app.state.model_artifact is not None
@@ -646,6 +646,7 @@ def create_app(
                 "model_ready": model_ready,
                 "novelty_ready": novelty_ready,
                 "database_ready": database_ready,
+                "website_inspection_available": request.app.state.website_inspection_enabled,
             },
         )
 

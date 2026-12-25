@@ -188,6 +188,8 @@ export const FEATURE_NOTES: Record<FeatureName, string> = {
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const URL_ANALYSIS_TIMEOUT_MS = 75_000
+const BROWSER_HISTORY_KEY = 'phishguard.browser-history.v1'
+const BROWSER_HISTORY_LIMIT = 100
 
 export function validateUrlInput(value: string): string | null {
   const input = value.trim()
@@ -458,6 +460,64 @@ function parseHistoryRecord(value: unknown): AnalysisHistoryRecord {
   }
 }
 
+function readBrowserHistoryRecords(): AnalysisHistoryRecord[] {
+  let stored: string | null
+  try {
+    stored = window.localStorage.getItem(BROWSER_HISTORY_KEY)
+  } catch {
+    throw new ApiError('Browser-local history is unavailable in this browser.')
+  }
+  if (stored === null) return []
+  try {
+    const decoded: unknown = JSON.parse(stored)
+    if (!Array.isArray(decoded)) throw new ApiError('Browser-local history has an invalid format.')
+    return decoded.map(parseHistoryRecord).sort((left, right) =>
+      right.created_at.localeCompare(left.created_at) || right.id - left.id,
+    )
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw new ApiError('Browser-local history could not be read.')
+  }
+}
+
+function writeBrowserHistoryRecords(records: AnalysisHistoryRecord[]): void {
+  try {
+    window.localStorage.setItem(BROWSER_HISTORY_KEY, JSON.stringify(records))
+  } catch {
+    throw new ApiError('Browser-local history could not be saved. Check available browser storage.')
+  }
+}
+
+function saveBrowserHistoryRecord(result: UrlAnalysis): boolean {
+  try {
+    const records = readBrowserHistoryRecords()
+    const nextId = Math.max(Date.now(), ...records.map((record) => record.id + 1), 1)
+    const safeUrl = new URL(result.normalized_url)
+    safeUrl.username = ''
+    safeUrl.password = ''
+    safeUrl.search = ''
+    safeUrl.hash = ''
+    const record: AnalysisHistoryRecord = {
+      id: nextId,
+      created_at: new Date().toISOString(),
+      normalized_url: safeUrl.origin,
+      prediction: result.prediction,
+      phishing_score: result.phishing_score,
+      legitimate_score: result.legitimate_score,
+      decision_threshold: result.decision_threshold,
+      model_version: result.model_version,
+      model_algorithm: result.model_algorithm,
+      measured_features: result.measured_features,
+      explanation: result.explanation,
+      novelty_detection: result.novelty_detection,
+    }
+    writeBrowserHistoryRecords([record, ...records].slice(0, BROWSER_HISTORY_LIMIT))
+    return true
+  } catch {
+    return false
+  }
+}
+
 function responseMessage(status: number, detail?: string): string {
   if (status === 404) return detail || 'The requested page or record was not found.'
   if (status === 422) return 'The request was rejected. Check the URL or history page parameters.'
@@ -513,7 +573,9 @@ export async function analyzeUrl(url: string, signal?: AbortSignal): Promise<Url
     body: JSON.stringify({ url }),
     signal,
   }, URL_ANALYSIS_TIMEOUT_MS)
-  return parseAnalysis(response)
+  const result = parseAnalysis(response)
+  if (PUBLIC_DEMO_MODE) saveBrowserHistoryRecord(result)
+  return result
 }
 
 export async function analyzeEmail(rawEmail: string, signal?: AbortSignal): Promise<EmailAnalysis> {
@@ -527,7 +589,14 @@ export async function analyzeEmail(rawEmail: string, signal?: AbortSignal): Prom
 }
 
 export async function getAnalysisHistory(limit = 20, offset = 0): Promise<AnalysisHistoryPage> {
-  if (PUBLIC_DEMO_MODE) throw new ApiError('Analysis history is disabled in public demo mode.')
+  if (PUBLIC_DEMO_MODE) {
+    const records = readBrowserHistoryRecords()
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0) {
+      throw new ApiError('History page parameters are invalid.')
+    }
+    const items = records.slice(offset, offset + limit)
+    return { items, total: records.length, limit, offset, has_more: offset + items.length < records.length }
+  }
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) })
   const response = await requestJson<unknown>(`/history?${query}`)
   if (!isRecord(response) || !Array.isArray(response.items) || typeof response.total !== 'number' ||
@@ -544,18 +613,45 @@ export async function getAnalysisHistory(limit = 20, offset = 0): Promise<Analys
 }
 
 export async function getAnalysisById(id: number): Promise<AnalysisHistoryRecord> {
-  if (PUBLIC_DEMO_MODE) throw new ApiError('Analysis history is disabled in public demo mode.')
   if (!Number.isInteger(id) || id < 1) throw new ApiError('Analysis ID must be a positive integer.')
+  if (PUBLIC_DEMO_MODE) {
+    const record = readBrowserHistoryRecords().find((item) => item.id === id)
+    if (!record) throw new ApiError('The requested saved analysis was not found.', 404)
+    return record
+  }
   return parseHistoryRecord(await requestJson<unknown>(`/history/${id}`))
 }
 
 export async function deleteAnalysis(id: number): Promise<DeleteHistoryResult> {
-  if (PUBLIC_DEMO_MODE) throw new ApiError('Analysis history is disabled in public demo mode.')
   if (!Number.isInteger(id) || id < 1) throw new ApiError('Analysis ID must be a positive integer.')
+  if (PUBLIC_DEMO_MODE) {
+    const records = readBrowserHistoryRecords()
+    const remaining = records.filter((item) => item.id !== id)
+    if (remaining.length === records.length) throw new ApiError('The requested saved analysis was not found.', 404)
+    writeBrowserHistoryRecords(remaining)
+    return { deleted: true, analysis_id: id }
+  }
   return requestJson<DeleteHistoryResult>(`/history/${id}`, { method: 'DELETE' })
 }
 
 export async function clearAnalysisHistory(): Promise<DeleteHistoryResult> {
-  if (PUBLIC_DEMO_MODE) throw new ApiError('Analysis history is disabled in public demo mode.')
+  if (PUBLIC_DEMO_MODE) {
+    let deletedCount = 0
+    try {
+      const stored = window.localStorage.getItem(BROWSER_HISTORY_KEY)
+      if (stored) {
+        try {
+          const decoded: unknown = JSON.parse(stored)
+          if (Array.isArray(decoded)) deletedCount = decoded.length
+        } catch {
+          deletedCount = 0
+        }
+      }
+      window.localStorage.removeItem(BROWSER_HISTORY_KEY)
+    } catch {
+      throw new ApiError('Browser-local history could not be cleared.')
+    }
+    return { deleted: true, deleted_count: deletedCount }
+  }
   return requestJson<DeleteHistoryResult>('/history?confirm=true', { method: 'DELETE' })
 }

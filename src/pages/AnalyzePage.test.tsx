@@ -10,6 +10,21 @@ afterEach(() => {
 })
 
 describe('AnalyzePage request states', () => {
+  it('shows LIVE PAGE only after the backend reports inspection available', async () => {
+    const user = userEvent.setup()
+    render(<AnalyzePage websiteInspectionCapability="available" />)
+
+    await user.click(screen.getByRole('button', { name: 'LIVE PAGE' }))
+    expect(screen.getByRole('heading', { name: 'Inspect page signals without interacting.' })).toBeTruthy()
+  })
+
+  it('explains why LIVE PAGE is unavailable without exposing a nonfunctional control', () => {
+    render(<AnalyzePage websiteInspectionCapability="disabled" />)
+
+    expect(screen.queryByRole('button', { name: 'LIVE PAGE' })).toBeNull()
+    expect(screen.getByText(/destination-level egress protections and abuse controls/)).toBeTruthy()
+  })
+
   it('shows an inline validation message for an unsupported scheme', async () => {
     const user = userEvent.setup()
     render(<AnalyzePage />)

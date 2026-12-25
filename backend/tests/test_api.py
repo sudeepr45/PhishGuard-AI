@@ -100,6 +100,7 @@ def test_health_reports_model_novelty_and_database_readiness_separately(monkeypa
     assert response.json() == {
         "status": "ready", "api_running": True, "model_ready": True,
         "novelty_ready": False, "database_ready": True,
+        "website_inspection_available": True,
     }
 
 
@@ -114,6 +115,7 @@ def test_health_returns_service_unavailable_when_classifier_is_missing(tmp_path)
     assert response.json() == {
         "status": "model_unavailable", "api_running": True,
         "model_ready": False, "novelty_ready": False, "database_ready": True,
+        "website_inspection_available": True,
     }
 
 
@@ -137,6 +139,7 @@ def test_public_demo_runs_inference_without_initializing_or_persisting_history(m
     assert client.get("/healthz").json() == {
         "status": "ready", "api_running": True, "model_ready": True,
         "novelty_ready": False, "database_ready": None,
+        "website_inspection_available": True,
     }
     assert not db_path.parent.exists()
 

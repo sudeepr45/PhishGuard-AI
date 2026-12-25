@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { PUBLIC_DEMO_MODE, WEBSITE_INSPECTION_ENABLED } from '../../runtimeConfig'
+import type { WebsiteInspectionCapability } from '../../services/serviceCapabilities'
 
 type AppShellProps = {
   children: ReactNode
   currentPath: string
   navigate: (to: string) => void
+  websiteInspectionCapability: WebsiteInspectionCapability | 'checking'
 }
 
 const GITHUB_URL = 'https://github.com/sudeepr45/PhishGuard-AI'
@@ -12,16 +13,20 @@ const GITHUB_URL = 'https://github.com/sudeepr45/PhishGuard-AI'
 const navigation = [
   { label: 'Home', href: '/', mark: 'H' },
   { label: 'URL analysis', href: '/analyze', mark: 'U' },
-  ...(WEBSITE_INSPECTION_ENABLED ? [{ label: 'Website inspection', href: '/inspect', mark: 'W' }] : []),
   { label: 'Email screening', href: '/email', mark: 'E' },
-  ...(!PUBLIC_DEMO_MODE ? [{ label: 'History', href: '/history', mark: 'R' }] : []),
+  { label: 'History', href: '/history', mark: 'R' },
   { label: 'About', href: '/about', mark: 'A' },
   { label: 'How it works', href: '/#how-it-works', mark: '?' },
   { label: 'Limitations', href: '/#limitations', mark: '!' },
 ]
 
-export function AppShell({ children, currentPath, navigate }: AppShellProps) {
+export function AppShell({ children, currentPath, navigate, websiteInspectionCapability }: AppShellProps) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const visibleNavigation = [
+    ...navigation.slice(0, 2),
+    ...(websiteInspectionCapability === 'available' ? [{ label: 'Website inspection', href: '/inspect', mark: 'W' }] : []),
+    ...navigation.slice(2),
+  ]
 
   useEffect(() => {
     if (!menuOpen) return
@@ -42,7 +47,7 @@ export function AppShell({ children, currentPath, navigate }: AppShellProps) {
   function renderNavigation(className: string) {
     return <nav className={className} aria-label="Main navigation">
       <span className="side-label">EXPLORE</span>
-      {navigation.map(({ label, href, mark }) => {
+      {visibleNavigation.map(({ label, href, mark }) => {
         const active = currentPath === href || (href !== '/' && currentPath.startsWith(`${href}/`))
         return <a key={href} href={href} onClick={(event) => handleNavigation(event, href)}
           className={`side-nav-link${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined}>

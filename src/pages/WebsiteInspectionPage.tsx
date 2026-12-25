@@ -32,7 +32,7 @@ export function WebsiteInspectionPage({ onSelectSource }: Props) {
     <section className="analysis-input-panel content-card" aria-labelledby="inspection-input-title">
       <div className="card-heading"><span className="section-index">INPUT</span><h2 id="inspection-input-title">Website to inspect</h2>
         <p>Only standard HTTP and HTTPS ports are supported. Private and local network destinations are blocked.</p></div>
-      <AnalysisSourceSelector selected="website" onSelect={onSelectSource} />
+      <AnalysisSourceSelector selected="website" onSelect={onSelectSource} websiteInspectionCapability="available" />
       <form className="workspace-form" onSubmit={inspect} noValidate>
         <label htmlFor="website-inspection-url" className="workspace-input-label">HTTP OR HTTPS URL</label>
         <input id="website-inspection-url" type="url" inputMode="url" autoComplete="url" value={url}
