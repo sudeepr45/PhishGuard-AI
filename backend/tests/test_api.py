@@ -258,6 +258,22 @@ def test_successful_model_analysis_is_persisted_without_changing_response():
     assert record["created_at"].startswith("20")
 
 
+def test_history_persistence_redacts_url_credentials_query_and_fragment():
+    client = client_with_test_model()
+    response = client.post(
+        "/analyze",
+        json={"url": "https://alice:secret@example.com/reset/token?key=private#fragment"},
+    )
+    assert response.status_code == 200
+    assert response.json()["normalized_url"].endswith("?key=private#fragment")
+
+    record = client.get("/history").json()["items"][0]
+    assert record["normalized_url"] == "https://example.com/reset/token"
+    assert "secret" not in record["normalized_url"]
+    assert "private" not in record["normalized_url"]
+    assert "fragment" not in record["normalized_url"]
+
+
 def test_logistic_regression_explanation_is_serialized_and_persisted():
     pipeline = fitted_logistic_pipeline()
     client = client_with_test_model(model=pipeline, algorithm="logistic_regression")

@@ -12,7 +12,10 @@ MAX_EMAIL_BYTES = 256 * 1024
 MAX_MIME_PARTS = 30
 MAX_EXTRACTED_URLS = 25
 MAX_PART_BYTES = 64 * 1024
-_URL_RE = re.compile(r"(?i)\b(?:https?://|ftp://|sftp://|file://|javascript:|data:|mailto:)[^\s<>\"']+")
+_URL_RE = re.compile(
+    r"(?i)\b(?:(?:https?://|hxxps?://|https?\[://\]|ftp://|sftp://|file://|javascript:|data:|mailto:)[^\s<>\"']+"
+    r"|[a-z0-9-]+\[\.\][a-z0-9.-]+(?:/[^\s<>\"']*)?)"
+)
 _DEFANGED_RE = re.compile(r"(?i)\b(?:hxxps?://|https?\[://\]|[a-z0-9-]+\[\.\][a-z0-9.-]+)")
 
 

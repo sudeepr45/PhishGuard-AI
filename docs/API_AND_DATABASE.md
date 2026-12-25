@@ -188,7 +188,7 @@ Default path: `backend/data/analysis_history.sqlite3`. Set optional `PHISHGUARD_
 |---|---|
 | `id` | Integer primary key, autoincrement. |
 | `created_at` | UTC ISO 8601 timestamp. |
-| `normalized_url` | URL string, including path, query and fragment. |
+| `normalized_url` | URL with credentials, query, and fragment removed before storage; scheme, host, port, and path remain. |
 | `prediction` | `legitimate` or `phishing`. |
 | `phishing_score`, `legitimate_score` | Model output scores, constrained to [0, 1]. |
 | `decision_threshold` | Recorded threshold, constrained to [0, 1]. |
@@ -199,4 +199,6 @@ Default path: `backend/data/analysis_history.sqlite3`. Set optional `PHISHGUARD_
 
 Initialization upgrades schema versions 1 and 2 additively with `ALTER TABLE`; it preserves existing rows, which receive null explanation and novelty fields as appropriate. Saved explanations and novelty results are returned with history and remain tied to their generating model/detector versions. Older records without novelty results remain readable.
 
-The API binds to loopback, disables access logs, and does not transmit history to an external service. The local database is not encrypted by this application and has no automatic expiry. Anyone with access to the machine and database file may be able to read its contents. Users can delete individual rows or clear all rows from the History page. Clearing history leaves the database and schema in place.
+The API binds to loopback, disables access logs, and does not transmit history to an external service. Before storage, history removes URL credentials, query strings, and fragments. The full URL is used in memory for inference, and its measured feature snapshot and explanation remain based on that full URL. URL paths can still contain identifiers or secrets, so avoid submitting sensitive URLs. Local SQLite is not encrypted by this application; anyone with access to the machine and database file may be able to read stored data.
+
+`PHISHGUARD_HISTORY_RETENTION_DAYS` sets automatic expiration: default `30`, valid range `0` through `36500`, and `0` disables expiry. Expired rows are removed during startup, history reads, and URL-analysis writes. This cleanup is a database-row deletion and is part of the configured retention policy. Users can delete individual rows or clear all rows from the History page; clearing leaves the database file and schema in place. See the root `.env.example` for documented variable names.

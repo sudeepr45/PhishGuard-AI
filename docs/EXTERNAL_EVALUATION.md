@@ -61,6 +61,12 @@ Artifact: `url-classifier-3`, Logistic Regression, frozen decision threshold 0.5
 
 The high recall comes with a very high false-positive rate on this corpus; accuracy is also low. These figures do not support interpreting a positive output as proof of maliciousness.
 
+### Generalization diagnosis
+
+The source mapping is explicit in the dataset's `type` values and the evaluator (`phishing` → 1; `legitimate` → 0). Evaluation recomputes the same ordered feature list from canonicalized raw URLs; it does not substitute the source's precomputed fields. The retained external prevalence is 74.45% legitimate, compared with 57.89% legitimate in the PhiUSIIL final-test split. At the unchanged threshold of 0.5, the frozen classifier predicts 333,086 of 371,597 external records as phishing. This operating point produces 238,463 legitimate false positives and 300 phishing false negatives.
+
+The threshold was not adjusted because using this external set to choose it would turn the reported independent evaluation into tuning data. ROC-AUC 0.7711 indicates that the score ranking contains signal, but the fixed threshold does not transfer to this corpus. The raw feature distributions show covariate shift: among retained legitimate URLs, median `url_length` is 52 versus 28 in the PhiUSIIL test set, and median `path_segment_count` is 2 versus 0. The classifier's external phishing-score median is 1.0 for both source-label classes, showing severe score saturation at this operating point. Likely contributors include URL-pattern distribution shift, label/source differences, and unknown shared feed lineage; the available raw data and labels cannot isolate their causal contributions. Feature names/order, normalization path, and source-label mapping do not show an implementation mismatch in the existing evaluator. A future threshold study would need a separate representative calibration set and a predeclared operating target; retraining or replacement is not part of this release.
+
 ### Isolation Forest novelty detector
 
 Artifact: `url-novelty-1`, frozen anomaly threshold 0.6134916035535135. The detector's unusual/not-unusual output is treated as a phishing-alert proxy **only for metric calculation**; the detector is not a phishing classifier. Artifact SHA-256: `bca2b732893dc9a04958560bd2cbf109b878a26381e2cb459055394267527994`.

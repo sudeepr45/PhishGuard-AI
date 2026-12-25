@@ -436,10 +436,10 @@ function parseHistoryRecord(value: unknown): AnalysisHistoryRecord {
 }
 
 function responseMessage(status: number, detail?: string): string {
-  if (status === 404) return 'That saved analysis no longer exists.'
+  if (status === 404) return detail || 'The requested page or record was not found.'
   if (status === 422) return 'The request was rejected. Check the URL or history page parameters.'
-  if (status === 503) return detail || 'The local analysis service or history database is unavailable.'
-  if (status >= 500) return 'The local analysis service encountered an error. Try again.'
+  if (status === 503) return detail || 'The analysis service or history storage is unavailable.'
+  if (status >= 500) return detail || 'The analysis service encountered an error. Try again.'
   return detail || `The analysis service returned HTTP ${status}.`
 }
 

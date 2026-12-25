@@ -187,7 +187,7 @@ function HistoryList({ navigate }: { navigate: (to: string) => void }) {
           <button className="button button-secondary" type="button" onClick={() => { setError(''); setLoading(true); setOffset(offset + PAGE_SIZE) }} disabled={!page.has_more || loading}>OLDER →</button>
         </nav>
       </>}
-      <p className="history-privacy">History is stored locally by the backend. Clear individual records or use Clear all to remove saved analyses; this does not delete the database itself.</p>
+      <p className="history-privacy">History is stored in local SQLite, which is not encrypted. Saved URLs omit credentials, query strings, and fragments; the saved model measurements still reflect the full URL submitted for analysis. Records expire after the configured retention period. Clear individual records or use Clear all at any time.</p>
     </section>
   )
 }

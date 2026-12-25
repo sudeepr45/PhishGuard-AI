@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AppShell } from './components/layout/AppShell'
 import { AboutPage } from './pages/AboutPage'
 import { AnalyzePage } from './pages/AnalyzePage'
+import { EmailAnalysisPage } from './pages/EmailAnalysisPage'
 import { HistoryPage } from './pages/HistoryPage'
 import { HomePage } from './pages/HomePage'
 import { analyzeUrl, type UrlAnalysis } from './services/urlAnalysis'
@@ -40,25 +41,34 @@ function App() {
   }, [])
 
   function navigate(to: string) {
-    if (PUBLIC_DEMO_MODE && (to === '/history' || to.startsWith('/history/'))) to = '/analyze'
-    if (to === path) return
-    if (!to.startsWith('/analyze')) {
+    const hashIndex = to.indexOf('#')
+    const targetPath = hashIndex >= 0 ? to.slice(0, hashIndex) || '/' : to
+    const targetHash = hashIndex >= 0 ? to.slice(hashIndex + 1) : ''
+    const safePath = PUBLIC_DEMO_MODE && (targetPath === '/history' || targetPath.startsWith('/history/')) ? '/analyze' : targetPath
+    const destination = `${safePath}${targetHash ? `#${targetHash}` : ''}`
+    if (safePath === path && !targetHash) return
+    if (!safePath.startsWith('/analyze')) {
       setInitialUrl('')
       setInitialResult(null)
     }
-    window.history.pushState({}, '', to)
-    setPath(currentPath())
-    window.scrollTo({ top: 0, behavior: 'instant' })
+    window.history.pushState({}, '', destination)
+    setPath(safePath)
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    if (targetHash) {
+      window.setTimeout(() => document.getElementById(decodeURIComponent(targetHash))?.scrollIntoView({ behavior }), 0)
+    } else window.scrollTo({ top: 0, behavior })
   }
 
   const historyMatch = path.match(/^\/history\/(\d+)$/)
   const page = path === '/analyze'
     ? <AnalyzePage initialUrl={initialUrl} initialResult={initialResult ?? undefined} />
+    : path === '/email'
+      ? <EmailAnalysisPage onSelectSource={(source) => navigate(source === 'url' ? '/analyze' : '/email')} />
     : path === '/history' || historyMatch
       ? <HistoryPage analysisId={historyMatch ? Number(historyMatch[1]) : undefined} navigate={navigate} />
       : path === '/about'
         ? <AboutPage />
-        : <HomePage onAnalyze={async (mode, value) => {
+        : <HomePage navigate={navigate} onAnalyze={async (mode, value) => {
             if (mode !== 'url' || !value) return
             const response = await analyzeUrl(value)
             setInitialUrl(value)

@@ -185,7 +185,7 @@ def test_version_two_history_migration_preserves_existing_record(tmp_path):
             (1, '2025-01-01T00:00:00Z', 'https://old.example/', 'legitimate',
              0.1, 0.9, 0.5, 'url-classifier-3', 'logistic_regression', '{}', NULL)""")
         connection.execute("PRAGMA user_version = 2")
-    store = HistoryStore(path)
+    store = HistoryStore(path, retention_days=0)
     store.initialize()
     row = store.get_analysis(1)
     assert row["normalized_url"] == "https://old.example/"

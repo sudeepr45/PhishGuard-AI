@@ -45,6 +45,19 @@ def test_defanged_and_non_http_links_are_never_active():
     assert plain.unsupported_links[0]["reason"] == "unsupported URL scheme"
 
 
+def test_plain_text_defanged_links_are_reported_as_unsupported():
+    parsed = parse_email(
+        "Subject: Defanged links\n\n"
+        "hxxps://phish[.]example/login and bank[.]example/reset"
+    )
+
+    assert parsed.links == []
+    assert [item["reason"] for item in parsed.unsupported_links] == [
+        "defanged; not treated as an active URL",
+        "defanged; not treated as an active URL",
+    ]
+
+
 def test_email_size_limit_is_enforced():
     try:
         parse_email("x" * (MAX_EMAIL_BYTES + 1))

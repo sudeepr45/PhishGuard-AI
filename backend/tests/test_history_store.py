@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 from backend.src.history_store import HistoryStore, SCHEMA_VERSION
 
@@ -19,7 +20,7 @@ def analysis_result(url="https://example.com/login"):
 
 def test_initialization_creates_versioned_schema_and_is_repeatable(tmp_path):
     database_path = tmp_path / "nested" / "history.sqlite3"
-    store = HistoryStore(database_path)
+    store = HistoryStore(database_path, retention_days=0)
     store.initialize()
     created = store.insert_analysis(analysis_result())
     store.initialize()
@@ -58,6 +59,70 @@ def test_insert_preserves_scores_features_and_utc_timestamp(tmp_path):
     assert json.loads(raw) == result["measured_features"]
 
 
+def test_history_redacts_url_credentials_query_and_fragment(tmp_path):
+    store = HistoryStore(tmp_path / "history.sqlite3")
+    store.initialize()
+    record = store.insert_analysis(
+        analysis_result("https://alice:secret@example.com/reset/token?key=private#fragment")
+    )
+
+    assert record["normalized_url"] == "https://example.com/reset/token"
+    with sqlite3.connect(store.path) as connection:
+        stored = connection.execute(
+            "SELECT normalized_url FROM analysis_history WHERE id = ?", (record["id"],)
+        ).fetchone()[0]
+    assert stored == "https://example.com/reset/token"
+    assert "secret" not in stored and "private" not in stored and "fragment" not in stored
+
+
+def test_startup_redacts_urls_already_in_history(tmp_path):
+    store = HistoryStore(tmp_path / "history.sqlite3", retention_days=0)
+    store.initialize()
+    with sqlite3.connect(store.path) as connection:
+        connection.execute(
+            """INSERT INTO analysis_history (
+                created_at, normalized_url, prediction, phishing_score, legitimate_score,
+                decision_threshold, model_version, model_algorithm, measured_features
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                HistoryStore._timestamp(),
+                "https://alice:secret@example.com/path?token=private#fragment",
+                "phishing", 0.8, 0.2, 0.5, "url-classifier-3", "logistic_regression", "{}",
+            ),
+        )
+
+    store.initialize()
+    record = store.list_analyses(10, 0)[0][0]
+    assert record["normalized_url"] == "https://example.com/path"
+
+
+def test_history_retention_purges_expired_records_when_read(tmp_path):
+    store = HistoryStore(tmp_path / "history.sqlite3", retention_days=30)
+    store.initialize()
+    record = store.insert_analysis(analysis_result())
+    expired_at = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat().replace("+00:00", "Z")
+    with sqlite3.connect(store.path) as connection:
+        connection.execute(
+            "UPDATE analysis_history SET created_at = ? WHERE id = ?", (expired_at, record["id"])
+        )
+
+    assert store.list_analyses(10, 0) == ([], 0)
+    assert store.get_analysis(record["id"]) is None
+
+
+def test_zero_history_retention_disables_automatic_expiry(tmp_path):
+    store = HistoryStore(tmp_path / "history.sqlite3", retention_days=0)
+    store.initialize()
+    record = store.insert_analysis(analysis_result())
+    expired_at = (datetime.now(timezone.utc) - timedelta(days=365)).isoformat().replace("+00:00", "Z")
+    with sqlite3.connect(store.path) as connection:
+        connection.execute(
+            "UPDATE analysis_history SET created_at = ? WHERE id = ?", (expired_at, record["id"])
+        )
+
+    assert store.list_analyses(10, 0)[1] == 1
+
+
 def test_schema_v1_migration_preserves_history_and_adds_nullable_explanation(tmp_path):
     database_path = tmp_path / "legacy-v1.sqlite3"
     old_result = analysis_result("https://legacy.example/login")
@@ -90,7 +155,7 @@ def test_schema_v1_migration_preserves_history_and_adds_nullable_explanation(tmp
         )
         connection.execute("PRAGMA user_version = 1")
 
-    store = HistoryStore(database_path)
+    store = HistoryStore(database_path, retention_days=0)
     store.initialize()
     migrated = store.get_analysis(1)
     assert migrated is not None

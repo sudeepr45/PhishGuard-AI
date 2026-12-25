@@ -6,11 +6,14 @@ import json
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
+from urllib.parse import urlsplit, urlunsplit
 
 SCHEMA_VERSION = 3
+DEFAULT_RETENTION_DAYS = 30
+MAX_RETENTION_DAYS = 36_500
 DEFAULT_DATABASE_PATH = Path(__file__).resolve().parents[1] / "data" / "analysis_history.sqlite3"
 
 
@@ -25,9 +28,62 @@ def configured_database_path(path: Path | str | None = None) -> Path:
     return Path(configured).expanduser().resolve()
 
 
+def configured_retention_days(value: int | str | None = None) -> int:
+    raw = value if value is not None else os.getenv("PHISHGUARD_HISTORY_RETENTION_DAYS")
+    if raw is None or str(raw).strip() == "":
+        return DEFAULT_RETENTION_DAYS
+    try:
+        days = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError("PHISHGUARD_HISTORY_RETENTION_DAYS must be an integer") from None
+    if not 0 <= days <= MAX_RETENTION_DAYS:
+        raise ValueError(f"history retention must be between 0 and {MAX_RETENTION_DAYS} days")
+    return days
+
+
+def redact_history_url(url: str) -> str:
+    """Drop URL credentials, query values, and fragments before local persistence."""
+    parsed = urlsplit(url)
+    hostname = parsed.hostname
+    if not parsed.scheme or not hostname:
+        raise ValueError("history URL must have a scheme and hostname")
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ValueError("history URL has an invalid port") from None
+    if port is not None:
+        host = f"{host}:{port}"
+    return urlunsplit((parsed.scheme, host, parsed.path, "", ""))
+
+
 class HistoryStore:
-    def __init__(self, path: Path | str | None = None):
+    def __init__(self, path: Path | str | None = None, retention_days: int | str | None = None):
         self.path = configured_database_path(path)
+        self.retention_days = configured_retention_days(retention_days)
+
+    def _purge_expired(self, connection: sqlite3.Connection) -> int:
+        if self.retention_days == 0:
+            return 0
+        cutoff = datetime.now(timezone.utc) - timedelta(days=self.retention_days)
+        cutoff_text = cutoff.isoformat(timespec="microseconds").replace("+00:00", "Z")
+        cursor = connection.execute(
+            "DELETE FROM analysis_history WHERE created_at < ?", (cutoff_text,)
+        )
+        return max(cursor.rowcount, 0)
+
+    @staticmethod
+    def _redact_existing_urls(connection: sqlite3.Connection) -> None:
+        rows = connection.execute(
+            "SELECT id, normalized_url FROM analysis_history"
+        ).fetchall()
+        for row in rows:
+            redacted = redact_history_url(row["normalized_url"])
+            if redacted != row["normalized_url"]:
+                connection.execute(
+                    "UPDATE analysis_history SET normalized_url = ? WHERE id = ?",
+                    (redacted, row["id"]),
+                )
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
@@ -96,6 +152,8 @@ class HistoryStore:
                             "CHECK(novelty_json IS NULL OR json_valid(novelty_json))"
                         )
                     connection.execute("PRAGMA user_version = 3")
+                self._redact_existing_urls(connection)
+                self._purge_expired(connection)
                 connection.commit()
         except HistoryDatabaseError:
             raise
@@ -108,6 +166,7 @@ class HistoryStore:
 
     def insert_analysis(self, result: dict[str, Any]) -> dict[str, Any]:
         created_at = self._timestamp()
+        stored_url = redact_history_url(result["normalized_url"])
         features_json = json.dumps(result["measured_features"], separators=(",", ":"), sort_keys=True)
         explanation = result.get("explanation")
         if explanation is not None and (
@@ -125,6 +184,7 @@ class HistoryStore:
         try:
             with self._connection() as connection:
                 connection.execute("BEGIN IMMEDIATE")
+                self._purge_expired(connection)
                 cursor = connection.execute(
                     """INSERT INTO analysis_history (
                         created_at, normalized_url, prediction, phishing_score, legitimate_score,
@@ -133,7 +193,7 @@ class HistoryStore:
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         created_at,
-                        result["normalized_url"],
+                        stored_url,
                         result["prediction"],
                         result["phishing_score"],
                         result["legitimate_score"],
@@ -149,7 +209,7 @@ class HistoryStore:
                 record = {
                     "id": analysis_id,
                     "created_at": created_at,
-                    "normalized_url": result["normalized_url"],
+                    "normalized_url": stored_url,
                     "prediction": result["prediction"],
                     "phishing_score": result["phishing_score"],
                     "legitimate_score": result["legitimate_score"],
@@ -189,7 +249,8 @@ class HistoryStore:
     def list_analyses(self, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
         try:
             with self._connection() as connection:
-                connection.execute("BEGIN")
+                connection.execute("BEGIN IMMEDIATE")
+                self._purge_expired(connection)
                 total = int(connection.execute("SELECT COUNT(*) FROM analysis_history").fetchone()[0])
                 rows = connection.execute(
                     "SELECT * FROM analysis_history ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
@@ -203,9 +264,12 @@ class HistoryStore:
     def get_analysis(self, analysis_id: int) -> dict[str, Any] | None:
         try:
             with self._connection() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                self._purge_expired(connection)
                 row = connection.execute(
                     "SELECT * FROM analysis_history WHERE id = ?", (analysis_id,)
                 ).fetchone()
+                connection.commit()
             return self._decode_row(row) if row is not None else None
         except (sqlite3.Error, OSError) as exc:
             raise HistoryDatabaseError("Analysis could not be read") from exc
@@ -214,6 +278,7 @@ class HistoryStore:
         try:
             with self._connection() as connection:
                 connection.execute("BEGIN IMMEDIATE")
+                self._purge_expired(connection)
                 cursor = connection.execute("DELETE FROM analysis_history WHERE id = ?", (analysis_id,))
                 connection.commit()
             return cursor.rowcount > 0
@@ -224,6 +289,7 @@ class HistoryStore:
         try:
             with self._connection() as connection:
                 connection.execute("BEGIN IMMEDIATE")
+                self._purge_expired(connection)
                 cursor = connection.execute("DELETE FROM analysis_history")
                 deleted = cursor.rowcount
                 connection.commit()
